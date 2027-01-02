@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createCtx } from '@dirijen/platform';
 import type { Session } from '@dirijen/protocol';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { createCoalescedSessionWriter } from '../src/store/coalesce.ts';
 import { session } from './session-fixture.ts';
 

@@ -29,6 +29,7 @@
  * refresh debounce/event bridge subscriptions, React hooks, SSE transport,
  * view rendering.
  */
+
 import type { PluginStreamItem } from '@dirijen/web-sdk';
 import type {
   CoordinationRunSnapshot,
@@ -36,6 +37,7 @@ import type {
   CoordMessageDto,
   CoordParticipantDto,
 } from '@dirijen/web-sdk/client';
+import { TLA } from 'tla';
 import {
   isPendingMessage,
   pendingMessages,
@@ -449,30 +451,26 @@ export const rootIsolation = () => {
 
 export const smallHistoryNeverTruncates = () => !truncated;
 
-/** @always */
-export const addEventFollowsRules = (before: {
-  rootId: ActiveRoot;
-  eventSeqs: Seq[];
-  eventRoots: Root[];
-  headSeq: 0 | 1 | 2 | 3;
-}) => {
-  if (lastOp !== 'add') return true;
-  const ignored =
-    before.rootId === 'none' ||
-    (lastEventRoot !== 'none' && lastEventRoot !== before.rootId) ||
-    before.eventSeqs.includes(lastEventSeq);
-  if (ignored) {
-    return (
-      sameSeqs(eventSeqs, before.eventSeqs) &&
-      sameRoots(eventRoots, before.eventRoots) &&
-      headSeq === before.headSeq
-    );
-  }
-  if (eventSeqs.length !== before.eventSeqs.length + 1) return false;
-  if (!eventSeqs.includes(lastEventSeq)) return false;
-  if (!strictlyIncreasing(eventSeqs)) return false;
-  return headSeq === Math.max(before.headSeq, lastEventSeq);
-};
+export const addEventFollowsRules = TLA.always(
+  (before: { rootId: ActiveRoot; eventSeqs: Seq[]; eventRoots: Root[]; headSeq: 0 | 1 | 2 | 3 }) => {
+    if (lastOp !== 'add') return true;
+    const ignored =
+      before.rootId === 'none' ||
+      (lastEventRoot !== 'none' && lastEventRoot !== before.rootId) ||
+      before.eventSeqs.includes(lastEventSeq);
+    if (ignored) {
+      return (
+        sameSeqs(eventSeqs, before.eventSeqs) &&
+        sameRoots(eventRoots, before.eventRoots) &&
+        headSeq === before.headSeq
+      );
+    }
+    if (eventSeqs.length !== before.eventSeqs.length + 1) return false;
+    if (!eventSeqs.includes(lastEventSeq)) return false;
+    if (!strictlyIncreasing(eventSeqs)) return false;
+    return headSeq === Math.max(before.headSeq, lastEventSeq);
+  },
+);
 
 export const parseCasesHold = () => parseCase === 'none' || caseHolds;
 

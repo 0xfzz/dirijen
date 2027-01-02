@@ -28,10 +28,7 @@ export class EntryMissingError extends Data.TaggedError('EntryMissingError')<{
 }> {}
 
 export type HarnessDiscoveryFailure =
-  | ManifestReadError
-  | ManifestParseError
-  | ManifestSchemaError
-  | EntryMissingError;
+  ManifestReadError | ManifestParseError | ManifestSchemaError | EntryMissingError;
 
 export class HarnessEntryEscapedError extends Data.TaggedError('HarnessEntryEscapedError')<{
   readonly harnessId: string;

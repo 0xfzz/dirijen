@@ -71,15 +71,7 @@ type ErrorCode =
   | 'cancelled';
 type IdEcho = 'none' | 'null' | 'zero' | 'string';
 type ResultTag =
-  | 'none'
-  | 'init'
-  | 'ping'
-  | 'tools'
-  | 'tool_ok'
-  | 'tool_error'
-  | 'skills_list'
-  | 'skills_get'
-  | 'resource';
+  'none' | 'init' | 'ping' | 'tools' | 'tool_ok' | 'tool_error' | 'skills_list' | 'skills_get' | 'resource';
 type EnvGate = 'open' | 'closed';
 type CapabilitiesShape = 'none' | 'tools_only' | 'full_skills';
 type ServerIdentity = 'none' | 'dirijen';

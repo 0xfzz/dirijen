@@ -59,8 +59,8 @@ function assertAuthShape(result: AuthState | null): void {
   }
 }
 
-test('property: sessionsFromAcpList never throws on arbitrary JSON, maps non-arrays to [], and filters on cwd', () => {
-  fc.assert(
+test('property: sessionsFromAcpList never throws on arbitrary JSON, maps non-arrays to [], and filters on cwd', async () => {
+  await fc.assert(
     fc.property(fc.jsonValue(), fc.option(fc.string({ maxLength: 20 }), { nil: undefined }), (input, cwd) => {
       const sessions = sessionsFromAcpList(input, cwd);
       assert.ok(Array.isArray(sessions));
@@ -80,7 +80,7 @@ test('property: sessionsFromAcpList never throws on arbitrary JSON, maps non-arr
   );
 });
 
-test('property: sessionsFromAcpList preserves order, drops child sessions, trims titles, and filters exactly on cwd', () => {
+test('property: sessionsFromAcpList preserves order, drops child sessions, trims titles, and filters exactly on cwd', async () => {
   const entryArb = fc.record({
     child: fc.boolean(),
     title: fc.option(
@@ -97,7 +97,7 @@ test('property: sessionsFromAcpList preserves order, drops child sessions, trims
     ),
   });
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.array(entryArb, { maxLength: 8 }),
       fc.constantFrom('/workspace/a', '/workspace/b', '/workspace/elsewhere'),
@@ -142,8 +142,8 @@ test('property: sessionsFromAcpList preserves order, drops child sessions, trims
   );
 });
 
-test('property: messagesFromExport never throws on arbitrary JSON and stamps every message with the given sessionId', () => {
-  fc.assert(
+test('property: messagesFromExport never throws on arbitrary JSON and stamps every message with the given sessionId', async () => {
+  await fc.assert(
     fc.property(fc.jsonValue(), fc.string({ maxLength: 16 }), (doc, sessionId) => {
       const messages = messagesFromExport(doc, sessionId);
       assert.ok(Array.isArray(messages));
@@ -171,10 +171,20 @@ test('property: messagesFromExport never throws on arbitrary JSON and stamps eve
   );
 });
 
-test('property: messagesFromExport maps v2 user/assistant roles and preserves text/thinking part order', () => {
+test('messagesFromExport drops a user message that is only markup', () => {
+  const doc = { messages: [{ id: 'msg_0', type: 'user', content: [{ type: 'text', text: '<A>' }] }] };
+  assert.deepEqual(messagesFromExport(doc, SESSION_ID), []);
+});
+
+test('property: messagesFromExport maps v2 user/assistant roles and preserves text/thinking part order', async () => {
   const partArb = fc.record({
     type: fc.constantFrom('text', 'reasoning', 'step-start'),
-    text: fc.oneof(fc.constant(''), fc.string({ minLength: 1, maxLength: 8 })),
+    // Plain text only: a user part that is all markup is dropped on purpose
+    // (asserted below), and this property is about roles and order.
+    text: fc.oneof(
+      fc.constant(''),
+      fc.string({ minLength: 1, maxLength: 8 }).map((text) => text.replace(/[<>]/g, '_')),
+    ),
   });
   const entryArb = fc.record({
     roleType: fc.constantFrom('user', 'assistant', 'system', 'other'),
@@ -182,7 +192,7 @@ test('property: messagesFromExport maps v2 user/assistant roles and preserves te
     parts: fc.array(partArb, { minLength: 1, maxLength: 5 }),
   });
 
-  fc.assert(
+  await fc.assert(
     fc.property(fc.array(entryArb, { maxLength: 6 }), (entries) => {
       const doc = {
         messages: entries.map((entry, index) => ({
@@ -220,14 +230,18 @@ test('property: messagesFromExport maps v2 user/assistant roles and preserves te
   );
 });
 
-test('property: messagesFromExport legacy fallback maps only user to user and preserves text order', () => {
+test('property: messagesFromExport legacy fallback maps only user to user and preserves text order', async () => {
   const entryArb = fc.record({
     role: fc.option(fc.constantFrom('user', 'assistant', 'system', ''), { nil: undefined }),
     created: fc.integer({ min: 0, max: 1_000_000 }),
-    texts: fc.array(fc.string({ minLength: 1, maxLength: 8 }), { minLength: 1, maxLength: 4 }),
+    // Plain text only, for the same reason as the property above.
+    texts: fc.array(
+      fc.string({ minLength: 1, maxLength: 8 }).map((text) => text.replace(/[<>]/g, '_')),
+      { minLength: 1, maxLength: 4 },
+    ),
   });
 
-  fc.assert(
+  await fc.assert(
     fc.property(fc.array(entryArb, { maxLength: 6 }), (entries) => {
       const doc = {
         messages: entries.map((entry) => ({
@@ -254,7 +268,7 @@ test('property: messagesFromExport legacy fallback maps only user to user and pr
   );
 });
 
-test('property: parseOpencodeAuthList never throws, ignores stderr/exitCode, and maps blank/invalid/provider-less JSON', () => {
+test('property: parseOpencodeAuthList never throws, ignores stderr/exitCode, and maps blank/invalid/provider-less JSON', async () => {
   const blankArb = fc
     .array(fc.constantFrom(' ', '\t', '\n', '\r\n'), { maxLength: 5 })
     .map((chunks) => chunks.join(''));
@@ -269,7 +283,7 @@ test('property: parseOpencodeAuthList never throws, ignores stderr/exitCode, and
     scalarArb.map((stdout) => ({ tag: 'scalar' as const, stdout })),
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       stdoutArb,
       fc.string({ maxLength: 16 }),
@@ -306,14 +320,14 @@ test('property: parseOpencodeAuthList never throws, ignores stderr/exitCode, and
   );
 });
 
-test('property: parseOpencodeAuthList reports deduped clean providers and oauth mode exactly', () => {
+test('property: parseOpencodeAuthList reports deduped clean providers and oauth mode exactly', async () => {
   const entryArb = fc.record({
     name: fc.constantFrom('openai', 'anthropic', 'google', 'openrouter'),
     type: fc.constantFrom('oauth', 'api-key', 'other'),
     asString: fc.boolean(),
   });
 
-  fc.assert(
+  await fc.assert(
     fc.property(fc.array(entryArb, { maxLength: 6 }), (entries) => {
       const raw = entries.map((entry) =>
         entry.asString ? entry.name : { provider: entry.name, type: entry.type },
@@ -338,8 +352,8 @@ test('property: parseOpencodeAuthList reports deduped clean providers and oauth 
   );
 });
 
-test('property: opencodeProbeAuth differs only in command args/timeout and OPENCODE_PROBE_AUTH equals the standalone spec', () => {
-  fc.assert(
+test('property: opencodeProbeAuth differs only in command args/timeout and OPENCODE_PROBE_AUTH equals the standalone spec', async () => {
+  await fc.assert(
     fc.property(fc.boolean(), (standalone) => {
       const spec = opencodeProbeAuth(standalone);
       if (spec.kind !== 'anyOf') throw new Error('expected an anyOf probe spec');
@@ -379,8 +393,8 @@ test('property: opencodeProbeAuth differs only in command args/timeout and OPENC
   );
 });
 
-test('property: opencodeChildFrame never throws on arbitrary JSON and is null exactly when the frame is unusable', () => {
-  fc.assert(
+test('property: opencodeChildFrame never throws on arbitrary JSON and is null exactly when the frame is unusable', async () => {
+  await fc.assert(
     fc.property(fc.jsonValue(), (params) => {
       const frame = opencodeChildFrame(params);
       const record = isPlainRecord(params) ? params : undefined;
@@ -408,7 +422,7 @@ test('property: opencodeChildFrame never throws on arbitrary JSON and is null ex
   );
 });
 
-test('property: opencodeChildFrame maps status lifecycles to started/finished/empty frames and declines other types', () => {
+test('property: opencodeChildFrame maps status lifecycles to started/finished/empty frames and declines other types', async () => {
   const frameArb = fc.record({
     agentId: fc.string({ minLength: 1, maxLength: 12 }),
     frameType: fc.constantFrom('status', 'mystery'),
@@ -425,7 +439,7 @@ test('property: opencodeChildFrame maps status lifecycles to started/finished/em
     title: fc.option(fc.string({ maxLength: 10 }), { nil: undefined }),
   });
 
-  fc.assert(
+  await fc.assert(
     fc.property(frameArb, ({ agentId, frameType, status, title }) => {
       const params = {
         childSessionId: agentId,
@@ -462,7 +476,7 @@ test('property: opencodeChildFrame maps status lifecycles to started/finished/em
   );
 });
 
-test('property: backgroundFromMarker never throws on arbitrary records and returns only valid task events or null', () => {
+test('property: backgroundFromMarker never throws on arbitrary records and returns only valid task events or null', async () => {
   const updateArb = fc.record({
     sessionUpdate: fc.jsonValue(),
     status: fc.jsonValue(),
@@ -473,7 +487,7 @@ test('property: backgroundFromMarker never throws on arbitrary records and retur
     _meta: fc.jsonValue(),
   });
 
-  fc.assert(
+  await fc.assert(
     fc.property(updateArb, (update) => {
       const events = backgroundFromMarker(update as unknown as Record<string, unknown>);
       if (events === null) return;
@@ -498,7 +512,7 @@ test('property: backgroundFromMarker never throws on arbitrary records and retur
   );
 });
 
-test('property: backgroundFromMarker returns null for chunk and tool texts without the background marker', () => {
+test('property: backgroundFromMarker returns null for chunk and tool texts without the background marker', async () => {
   const frameArb = fc.record({
     toTool: fc.boolean(),
     chunkKind: fc.constantFrom('agent_message_chunk', 'user_message_chunk'),
@@ -507,7 +521,7 @@ test('property: backgroundFromMarker returns null for chunk and tool texts witho
     text: fc.string({ maxLength: 24 }),
   });
 
-  fc.assert(
+  await fc.assert(
     fc.property(frameArb, ({ toTool, chunkKind, contentForm, executeKind, text }) => {
       fc.pre(
         !/^Background command (completed|failed|finished|exited)\b/.test(text.trim()) &&
@@ -535,7 +549,7 @@ test('property: backgroundFromMarker returns null for chunk and tool texts witho
   );
 });
 
-test('property: backgroundFromMarker maps completion chunks to task.finished and moved-to-background shells to task.started', () => {
+test('property: backgroundFromMarker maps completion chunks to task.finished and moved-to-background shells to task.started', async () => {
   const frameArb = fc.record({
     finished: fc.boolean(),
     verb: fc.constantFrom('completed', 'failed', 'finished', 'exited'),
@@ -547,7 +561,7 @@ test('property: backgroundFromMarker maps completion chunks to task.finished and
     executeKind: fc.boolean(),
   });
 
-  fc.assert(
+  await fc.assert(
     fc.property(frameArb, ({ finished, verb, suffix, chunkKind, shellId, extra, title, executeKind }) => {
       if (finished) {
         const text = `Background command ${verb}:${suffix}`;

@@ -41,8 +41,8 @@ const SECRETS: readonly PlantedSecret[] = [
   { planted: 'synthetic.user@example.com', forbidden: 'synthetic.user@example.com' },
 ] as const;
 
-test('property: a planted secret never survives, whatever surrounds it', () => {
-  fc.assert(
+test('property: a planted secret never survives, whatever surrounds it', async () => {
+  await fc.assert(
     fc.property(fc.tuple(fc.string(), fc.constantFrom(...SECRETS), fc.string()), ([left, secret, right]) => {
       // Newline-separated: the planted secret gets its own line, which is
       // where credentials actually appear — and what the env-line rule anchors to.
@@ -57,8 +57,8 @@ test('property: a planted secret never survives, whatever surrounds it', () => {
   );
 });
 
-test('property: ordinary prose words are never redacted', () => {
-  fc.assert(
+test('property: ordinary prose words are never redacted', async () => {
+  await fc.assert(
     fc.property(
       fc.array(fc.constantFrom('alpha', 'beta', 'gamma', 'delta', ' ', '.', '-'), { maxLength: 60 }),
       (parts) => {

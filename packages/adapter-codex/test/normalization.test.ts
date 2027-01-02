@@ -247,8 +247,8 @@ test('normalization — Codex projected events and wrapper clean text, results a
   await session.close();
 });
 
-test('property: Codex normalization is idempotent on synthetic inputs', () => {
-  fc.assert(
+test('property: Codex normalization is idempotent on synthetic inputs', async () => {
+  await fc.assert(
     fc.property(fc.string({ maxLength: 120 }), (text) => {
       const once = normalizeCodexToolOutput(text);
       assert.equal(normalizeCodexToolOutput(once), once);

@@ -33,7 +33,7 @@
  * `truncatedTailTriggersBackfill`, `workingStateDoesNotHideHistory`,
  * `olderLoadingNotStuck`, `historyOrderAndDedup`, `hasOlderMirrorsCursor`,
  * `mergeConflictCasesHold` (pure exact/prefix/repeated/suffix/short cases), and
- * `resetReplacesOlderWindow`, plus `@always` `appendKeepsPriorOlderSuffix`,
+ * `resetReplacesOlderWindow`, plus `TLA.always` `appendKeepsPriorOlderSuffix`,
  * `staleResponseNeverMutatesWindow`, `rejectClearsLoading`,
  * `startLoadOlderIsSingleFlight`.
  * Exclusions: HTTP transport/JSON decoding, offline-cache timeout races,
@@ -41,7 +41,9 @@
  * generations (separate `session-history-sync.tla.ts`), scroll anchoring
  * (separate `transcript-scroll.tla.ts`).
  */
+
 import type { Message } from '@dirijen/web-sdk';
+import { TLA } from 'tla';
 import { mergeOlderMessages } from '../src/client/thread/fold.ts';
 import { assembleSnapshotMessages, mergeOlderPage } from '../src/client/thread/history-window.ts';
 
@@ -408,55 +410,57 @@ export const resetReplacesOlderWindow = () => {
   return older.map((m) => m.id).join(',') === 'native_4,native_5';
 };
 
-/** @always */
-export const appendKeepsPriorOlderSuffix = (before: { older: Message[]; pagesFetched: 0 | 1 | 2 | 3 }) => {
-  if (lastAction !== 'resolve_older' || before.pagesFetched !== 1 || pagesFetched !== 2) return true;
-  if (pageSizes.length !== 2) return false;
-  if (older.length !== 4) return false;
-  const prior = before.older;
-  if (prior.length !== 2) return false;
-  return older[older.length - 2]?.id === prior[0]?.id && older[older.length - 1]?.id === prior[1]?.id;
-};
+export const appendKeepsPriorOlderSuffix = TLA.always(
+  (before: { older: Message[]; pagesFetched: 0 | 1 | 2 | 3 }) => {
+    if (lastAction !== 'resolve_older' || before.pagesFetched !== 1 || pagesFetched !== 2) return true;
+    if (pageSizes.length !== 2) return false;
+    if (older.length !== 4) return false;
+    const prior = before.older;
+    if (prior.length !== 2) return false;
+    return older[older.length - 2]?.id === prior[0]?.id && older[older.length - 1]?.id === prior[1]?.id;
+  },
+);
 
-/** @always */
-export const staleResponseNeverMutatesWindow = (before: {
-  older: Message[];
-  pageSizes: number[];
-  pagesFetched: 0 | 1 | 2 | 3;
-  cursor: Cursor;
-  hasOlder: boolean;
-  loadingOlder: boolean;
-}) => {
-  if (lastAction !== 'resolve_stale') return true;
-  if (before.older.length !== older.length) return false;
-  if (before.pageSizes.length !== pageSizes.length) return false;
-  if (before.pagesFetched !== pagesFetched) return false;
-  if (before.cursor !== cursor || before.hasOlder !== hasOlder) return false;
-  return before.loadingOlder === loadingOlder;
-};
+export const staleResponseNeverMutatesWindow = TLA.always(
+  (before: {
+    older: Message[];
+    pageSizes: number[];
+    pagesFetched: 0 | 1 | 2 | 3;
+    cursor: Cursor;
+    hasOlder: boolean;
+    loadingOlder: boolean;
+  }) => {
+    if (lastAction !== 'resolve_stale') return true;
+    if (before.older.length !== older.length) return false;
+    if (before.pageSizes.length !== pageSizes.length) return false;
+    if (before.pagesFetched !== pagesFetched) return false;
+    if (before.cursor !== cursor || before.hasOlder !== hasOlder) return false;
+    return before.loadingOlder === loadingOlder;
+  },
+);
 
-/** @always */
-export const rejectClearsLoading = (before: { older: Message[]; pageSizes: number[] }) => {
+export const rejectClearsLoading = TLA.always((before: { older: Message[]; pageSizes: number[] }) => {
   if (lastAction !== 'reject_older') return true;
   if (loadingOlder || currentOlder !== 'none' || !olderReady) return false;
   if (before.older.length !== older.length) return false;
   return before.pageSizes.length === pageSizes.length;
-};
+});
 
-/** @always */
-export const startLoadOlderIsSingleFlight = (before: {
-  loadingOlder: boolean;
-  currentOlder: PendingOlder | 'none';
-  olderGen: 0 | 1 | 2 | 3 | 4 | 5;
-}) => {
-  if (lastAction !== 'start_load_older') return true;
-  if (before.loadingOlder || before.currentOlder !== 'none') {
-    // A call while a request is already in flight is a no-op: nothing changes.
-    return (
-      loadingOlder === before.loadingOlder &&
-      currentOlder === before.currentOlder &&
-      olderGen === before.olderGen
-    );
-  }
-  return loadingOlder && currentOlder !== 'none';
-};
+export const startLoadOlderIsSingleFlight = TLA.always(
+  (before: {
+    loadingOlder: boolean;
+    currentOlder: PendingOlder | 'none';
+    olderGen: 0 | 1 | 2 | 3 | 4 | 5;
+  }) => {
+    if (lastAction !== 'start_load_older') return true;
+    if (before.loadingOlder || before.currentOlder !== 'none') {
+      // A call while a request is already in flight is a no-op: nothing changes.
+      return (
+        loadingOlder === before.loadingOlder &&
+        currentOlder === before.currentOlder &&
+        olderGen === before.olderGen
+      );
+    }
+    return loadingOlder && currentOlder !== 'none';
+  },
+);

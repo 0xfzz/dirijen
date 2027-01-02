@@ -268,8 +268,8 @@ test('foldCommandCodeTranscript attaches error tool results and skips malformed 
   assert.deepEqual(foldCommandCodeTranscript('', 's-native'), []);
 });
 
-test('property: arbitrary transcript text never throws and keeps sequence order', () => {
-  fc.assert(
+test('property: arbitrary transcript text never throws and keeps sequence order', async () => {
+  await fc.assert(
     fc.property(fc.jsonValue(), fc.string(), (payload, noise) => {
       const body = [jline({ type: 'session', version: 3, id: 's', timestamp: T0, cwd: '/workspace' })];
       if (typeof payload === 'string') body.push(payload);

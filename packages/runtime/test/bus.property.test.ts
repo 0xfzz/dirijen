@@ -18,8 +18,8 @@ const publishedArb = fc.array(
   { maxLength: 24 },
 );
 
-test('property: retained history equals the brute-force slice/filter oracle', () => {
-  fc.assert(
+test('property: retained history equals the brute-force slice/filter oracle', async () => {
+  await fc.assert(
     fc.property(
       publishedArb,
       fc.integer({ min: 1, max: 8 }),

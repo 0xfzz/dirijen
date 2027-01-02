@@ -77,7 +77,7 @@ const FAILURE_CLASSES: readonly FailureClass[] = [
   'unknown',
 ];
 
-test('property: toolKindFor maps the built-in table and falls back to other for custom names', () => {
+test('property: toolKindFor maps the built-in table and falls back to other for custom names', async () => {
   const table: ReadonlyArray<readonly [string, ToolKind]> = [
     ['read', 'read'],
     ['ls', 'read'],
@@ -88,14 +88,14 @@ test('property: toolKindFor maps the built-in table and falls back to other for 
     ['bash', 'execute'],
     ['powershell', 'execute'],
   ];
-  fc.assert(
+  await fc.assert(
     fc.property(fc.constantFrom(...table), ([name, expected]) => {
       assert.equal(toolKindFor(name), expected);
     }),
     fcParams,
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(fc.stringMatching(/^custom_[a-z0-9]{1,8}$/), (name) => {
       assert.equal(toolKindFor(name), 'other');
     }),
@@ -114,7 +114,7 @@ test('property: toolKindFor maps the built-in table and falls back to other for 
     'fetch',
     'other',
   ]);
-  fc.assert(
+  await fc.assert(
     fc.property(fc.string({ maxLength: 16 }), (name) => {
       assert.ok(TOOL_KINDS.has(toolKindFor(name)), `toolKindFor(${JSON.stringify(name)})`);
     }),
@@ -122,7 +122,7 @@ test('property: toolKindFor maps the built-in table and falls back to other for 
   );
 });
 
-test('property: toolLocationsFor never throws and resolves path/line by field precedence', () => {
+test('property: toolLocationsFor never throws and resolves path/line by field precedence', async () => {
   const lineSourceArb = fc.oneof(
     fc.constant(undefined),
     fc.integer({ min: -10, max: 1000 }),
@@ -136,7 +136,7 @@ test('property: toolLocationsFor never throws and resolves path/line by field pr
     line: lineSourceArb,
     startLine: lineSourceArb,
   });
-  fc.assert(
+  await fc.assert(
     fc.property(argsArb, (args) => {
       const result = toolLocationsFor(args);
       const path = nonEmptyStr(args.path);
@@ -150,7 +150,7 @@ test('property: toolLocationsFor never throws and resolves path/line by field pr
     fcParams,
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(fc.anything(), (value) => {
       const result = toolLocationsFor(value);
       if (result === undefined) return;
@@ -163,8 +163,8 @@ test('property: toolLocationsFor never throws and resolves path/line by field pr
   );
 });
 
-test('property: extractContentText never throws, returns strings verbatim, and joins text blocks in order', () => {
-  fc.assert(
+test('property: extractContentText never throws, returns strings verbatim, and joins text blocks in order', async () => {
+  await fc.assert(
     fc.property(fc.anything(), (value) => {
       const out = extractContentText(value);
       assert.ok(out === undefined || typeof out === 'string');
@@ -173,7 +173,7 @@ test('property: extractContentText never throws, returns strings verbatim, and j
     fcParams,
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.array(fc.string({ minLength: 1, maxLength: 12 }), { minLength: 1, maxLength: 6 }),
       (texts) => {
@@ -189,9 +189,9 @@ test('property: extractContentText never throws, returns strings verbatim, and j
   );
 });
 
-test('property: usageFromPi maps fields exactly, sums context tokens, and only yields finite numbers', () => {
+test('property: usageFromPi maps fields exactly, sums context tokens, and only yields finite numbers', async () => {
   const optionalCountArb = fc.option(fc.integer({ min: 0, max: 100_000 }), { nil: undefined });
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.record({
         input: optionalCountArb,
@@ -244,7 +244,7 @@ test('property: usageFromPi maps fields exactly, sums context tokens, and only y
     fcParams,
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.anything(),
       fc.oneof(fc.constant(undefined), fc.integer({ min: -100, max: 100_000 })),
@@ -262,9 +262,9 @@ test('property: usageFromPi maps fields exactly, sums context tokens, and only y
   );
 });
 
-test('property: thinkingOptions offers exactly the current level among the levels, and nothing for a single level', () => {
+test('property: thinkingOptions offers exactly the current level among the levels, and nothing for a single level', async () => {
   const levelArb = fc.constantFrom('off', 'low', 'medium', 'high', 'xhigh');
-  fc.assert(
+  await fc.assert(
     fc.property(fc.array(levelArb, { minLength: 2, maxLength: 5 }), levelArb, (levels, current) => {
       fc.pre(levels.includes(current));
       const options = thinkingOptions(current, levels);
@@ -288,7 +288,7 @@ test('property: thinkingOptions offers exactly the current level among the level
     fcParams,
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(fc.array(levelArb, { maxLength: 1 }), fc.string({ maxLength: 12 }), (levels, current) => {
       assert.deepEqual(thinkingOptions(current, levels), []);
     }),
@@ -296,8 +296,8 @@ test('property: thinkingOptions offers exactly the current level among the level
   );
 });
 
-test('property: classifyFailure always returns an allowed class and keyword phrases keep their precedence', () => {
-  fc.assert(
+test('property: classifyFailure always returns an allowed class and keyword phrases keep their precedence', async () => {
+  await fc.assert(
     fc.property(fc.string({ maxLength: 40 }), (message) => {
       assert.ok(FAILURE_CLASSES.includes(classifyFailure(message)));
     }),
@@ -317,7 +317,7 @@ test('property: classifyFailure always returns an allowed class and keyword phra
     ['unexpected internal fault', 'provider_error'],
     ['', 'provider_error'],
   ];
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.constantFrom(...phrases),
       fc.stringMatching(/^[0-9]{1,4}$/),
@@ -332,7 +332,7 @@ test('property: classifyFailure always returns an allowed class and keyword phra
   );
 });
 
-test('property: eventsFromPiRecord never throws on arbitrary records and only emits known event types', () => {
+test('property: eventsFromPiRecord never throws on arbitrary records and only emits known event types', async () => {
   const textArb = fc.string({ maxLength: 12 });
   const junkScalarArb = fc.oneof(
     fc.constant(undefined),
@@ -446,7 +446,7 @@ test('property: eventsFromPiRecord never throws on arbitrary records and only em
     success: fc.boolean(),
   });
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       recordArb,
       fc.array(fc.constantFrom('off', 'low', 'medium', 'high'), { maxLength: 4 }),
@@ -469,7 +469,7 @@ test('property: eventsFromPiRecord never throws on arbitrary records and only em
     fcParams,
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.record({
         type: fc.stringMatching(/^future_[a-z]{1,6}$/),
@@ -486,7 +486,7 @@ test('property: eventsFromPiRecord never throws on arbitrary records and only em
     fcParams,
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.oneof(
         fc.constant(undefined),
@@ -504,8 +504,8 @@ test('property: eventsFromPiRecord never throws on arbitrary records and only em
   );
 });
 
-test('property: formatModelRef never throws and composes provider/model ids exactly as specified', () => {
-  fc.assert(
+test('property: formatModelRef never throws and composes provider/model ids exactly as specified', async () => {
+  await fc.assert(
     fc.property(fc.anything(), (raw) => {
       const ref = formatModelRef(raw);
       if (ref === null) return;
@@ -518,7 +518,7 @@ test('property: formatModelRef never throws and composes provider/model ids exac
     fcParams,
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.constantFrom('model-1', 'gpt-x', 'a/b', 'provider/model'),
       fc.option(fc.constantFrom('openai', 'anthropic', 'fake'), { nil: undefined }),
@@ -543,11 +543,11 @@ test('property: formatModelRef never throws and composes provider/model ids exac
   );
 });
 
-test('property: resolveModelTarget round-trips formatted ids, splits at the first slash, and otherwise returns null', () => {
+test('property: resolveModelTarget round-trips formatted ids, splits at the first slash, and otherwise returns null', async () => {
   const providerArb = fc.constantFrom('openai', 'anthropic', 'fake');
   const rawIdArb = fc.constantFrom('model-1', 'gpt-x', 'claude-y');
 
-  fc.assert(
+  await fc.assert(
     fc.property(providerArb, rawIdArb, (provider, rawId) => {
       const ref = formatModelRef({ id: rawId, provider });
       assert.ok(ref !== null);
@@ -565,21 +565,21 @@ test('property: resolveModelTarget round-trips formatted ids, splits at the firs
     fcParams,
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(providerArb, fc.constantFrom('model', 'model/v2', 'a/b/c'), (provider, modelId) => {
       assert.deepEqual(resolveModelTarget(`${provider}/${modelId}`, []), { provider, modelId });
     }),
     fcParams,
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(fc.oneof(rawIdArb, fc.constantFrom('/model', 'provider/', '/', '')), (requested) => {
       assert.equal(resolveModelTarget(requested, []), null);
     }),
     fcParams,
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(rawIdArb, (rawId) => {
       const ref = formatModelRef({ id: rawId });
       assert.ok(ref !== null);
@@ -589,8 +589,8 @@ test('property: resolveModelTarget round-trips formatted ids, splits at the firs
   );
 });
 
-test('property: encodePiSessionDir leaves no path separators and is injective on simple segment paths', () => {
-  fc.assert(
+test('property: encodePiSessionDir leaves no path separators and is injective on simple segment paths', async () => {
+  await fc.assert(
     fc.property(fc.string({ maxLength: 60 }), (cwd) => {
       const encoded = encodePiSessionDir(cwd);
       assert.ok(encoded.startsWith('--') && encoded.endsWith('--'));
@@ -602,14 +602,14 @@ test('property: encodePiSessionDir leaves no path separators and is injective on
   const segmentArb = fc.constantFrom('a', 'b', 'repo', 'app', 'src', 'x1', 'main');
   const pathOf = (segments: readonly string[]): string => `/${segments.join('/')}`;
 
-  fc.assert(
+  await fc.assert(
     fc.property(fc.array(segmentArb, { minLength: 1, maxLength: 5 }), (segments) => {
       assert.equal(encodePiSessionDir(pathOf(segments)), `--${segments.join('-')}--`);
     }),
     fcParams,
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.array(segmentArb, { minLength: 1, maxLength: 4 }),
       fc.array(segmentArb, { minLength: 1, maxLength: 4 }),
@@ -622,8 +622,8 @@ test('property: encodePiSessionDir leaves no path separators and is injective on
   );
 });
 
-test('property: describePiSessionHead never throws, truncates the title, and ignores garbage before the real head', () => {
-  fc.assert(
+test('property: describePiSessionHead never throws, truncates the title, and ignores garbage before the real head', async () => {
+  await fc.assert(
     fc.property(fc.string({ maxLength: 200 }), (text) => {
       const head = describePiSessionHead(text);
       if (head.nativeId !== undefined) assert.ok(head.nativeId !== '');
@@ -633,7 +633,7 @@ test('property: describePiSessionHead never throws, truncates the title, and ign
     fcParams,
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.array(fc.constantFrom('', 'not json', '{}', '[]', 'null', '{"type":"other"}', 'garbage line'), {
         maxLength: 3,
@@ -664,11 +664,11 @@ test('property: describePiSessionHead never throws, truncates the title, and ign
   );
 });
 
-test('property: piAgentDir and piSessionsRoot honour env overrides and otherwise fall back under HOME', () => {
+test('property: piAgentDir and piSessionsRoot honour env overrides and otherwise fall back under HOME', async () => {
   const overrideArb = fc.constantFrom('/tmp/pi-agent', '/workspace/.pi-agent', 'relative/agent');
   const padArb = fc.constantFrom('', ' ', '  ');
 
-  fc.assert(
+  await fc.assert(
     fc.property(overrideArb, padArb, (base, pad) => {
       const env = { PI_CODING_AGENT_DIR: `${pad}${base}${pad}`, HOME: '/home/user' };
       assert.equal(piAgentDir(env, '/somewhere/else'), base, 'trimmed agent-dir override wins over HOME');
@@ -676,7 +676,7 @@ test('property: piAgentDir and piSessionsRoot honour env overrides and otherwise
     fcParams,
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(overrideArb, overrideArb, padArb, (agentBase, sessionBase, pad) => {
       const env = {
         PI_CODING_AGENT_DIR: agentBase,
@@ -688,7 +688,7 @@ test('property: piAgentDir and piSessionsRoot honour env overrides and otherwise
     fcParams,
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.constantFrom('/home/user', '/workspace/home', '/tmp/home'),
       overrideArb,
@@ -735,8 +735,8 @@ const uiTextArb = fc.oneof(
 );
 const BLOCKING_METHODS = new Set(['confirm', 'select', 'input', 'editor']);
 
-test('property: uiRequestDraft is null without a blocking handler and otherwise echoes id and method in native', () => {
-  fc.assert(
+test('property: uiRequestDraft is null without a blocking handler and otherwise echoes id and method in native', async () => {
+  await fc.assert(
     fc.property(
       uiIdArb,
       uiMethodArb,
@@ -799,8 +799,8 @@ test('property: uiRequestDraft is null without a blocking handler and otherwise 
   );
 });
 
-test('property: uiNoticeEvents maps notify and setTitle exactly and everything else to no events', () => {
-  fc.assert(
+test('property: uiNoticeEvents maps notify and setTitle exactly and everything else to no events', async () => {
+  await fc.assert(
     fc.property(
       uiMethodArb,
       uiTextArb,
@@ -858,8 +858,8 @@ const outcomeArb: fc.Arbitrary<AttentionOutcome> = fc.oneof(
   ),
 );
 
-test('property: uiResponseFor always echoes the request id as an extension_ui_response', () => {
-  fc.assert(
+test('property: uiResponseFor always echoes the request id as an extension_ui_response', async () => {
+  await fc.assert(
     fc.property(uiIdArb, uiMethodArb, outcomeArb, (id, method, outcome) => {
       const request = present({ id, method });
       const response = uiResponseFor(request, outcome);
@@ -874,7 +874,7 @@ test('property: uiResponseFor always echoes the request id as an extension_ui_re
     fcParams,
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.stringMatching(/^[a-z0-9-]{1,8}$/),
       fc.constantFrom('confirm', 'deny', 'other'),
@@ -901,7 +901,7 @@ test('property: uiResponseFor always echoes the request id as an extension_ui_re
   );
 });
 
-test('property: foldPiTranscript never throws on JSONL plus garbage and stamps the requested session id', () => {
+test('property: foldPiTranscript never throws on JSONL plus garbage and stamps the requested session id', async () => {
   const userLineArb = fc
     .record({
       content: fc.oneof(
@@ -984,7 +984,7 @@ test('property: foldPiTranscript never throws on JSONL plus garbage and stamps t
     toolResultLineArb,
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.array(lineArb, { maxLength: 8 }),
       fc.constantFrom('ses-1', 'ses-2', 'native-9'),
@@ -1004,7 +1004,7 @@ test('property: foldPiTranscript never throws on JSONL plus garbage and stamps t
     fcParams,
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.record({
         userText: fc.constantFrom('hello user', 'Inspect main.ts', 'Explain bug x'),

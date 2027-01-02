@@ -10,8 +10,8 @@ import { allocatePort } from '../src/workspace/provision/port.ts';
 import { parseWorktreeConfig } from '../src/workspace/provision/worktree-config.ts';
 import { fcParams } from './setup-fc.ts';
 
-test('property: an allocated port is the lowest free slot above the base', () => {
-  fc.assert(
+test('property: an allocated port is the lowest free slot above the base', async () => {
+  await fc.assert(
     fc.property(
       fc.integer({ min: 1024, max: 60_000 }),
       fc.integer({ min: 1, max: 1000 }),
@@ -41,13 +41,13 @@ const pathLike = fc
   })
   .chain((segments) => fc.constantFrom('/', '\\').map((separator) => segments.join(separator)));
 
-test('property: a config either fails typed or only names paths inside the repository', () => {
+test('property: a config either fails typed or only names paths inside the repository', async () => {
   const candidate = fc.oneof(
     fc.string(),
     fc.jsonValue().map((value) => JSON.stringify(value)),
     fc.record({ copy: fc.array(pathLike, { maxLength: 4 }) }).map((value) => JSON.stringify(value)),
   );
-  fc.assert(
+  await fc.assert(
     fc.property(candidate, (text) => {
       try {
         for (const pattern of parseWorktreeConfig(text).copy) {

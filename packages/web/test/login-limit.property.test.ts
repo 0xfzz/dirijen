@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { type LoginAttempt, LoginRateLimiter } from '../src/server/auth/rate-limiter.ts';
 
 type Held = Extract<LoginAttempt, { allowed: true }>;
@@ -14,8 +14,8 @@ const step = fc.oneof(
 
 // At a single instant nothing expires, so admission has an exact reference:
 // failures plus unsettled attempts, per IP and overall, stay under the limits.
-test('attempts are admitted exactly while failures plus pending ones leave room', () => {
-  fc.assert(
+test('attempts are admitted exactly while failures plus pending ones leave room', async () => {
+  await fc.assert(
     fc.property(
       fc.integer({ min: 1, max: 4 }),
       fc.integer({ min: 1, max: 6 }),

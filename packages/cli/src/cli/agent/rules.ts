@@ -214,8 +214,7 @@ export interface LocalHostDescriptorLike {
 }
 
 export type LocalClientPlan =
-  | { readonly kind: 'missing' }
-  | { readonly kind: 'configured'; readonly config: EnvClientConfig };
+  { readonly kind: 'missing' } | { readonly kind: 'configured'; readonly config: EnvClientConfig };
 
 /** Resolve the local descriptor/token pair into a broker client config. */
 export function planLocalClient(

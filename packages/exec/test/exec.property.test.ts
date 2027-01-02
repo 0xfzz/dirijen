@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { createCtx } from '@dirijen/platform';
 import type { AgentEvent, SessionLaunch } from '@dirijen/protocol/adapter';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   attachmentPaths,
   buildLaunch,
@@ -21,7 +21,7 @@ import { openExecProcess } from '../src/transport/exec-process.ts';
 import { safeMapLine } from '../src/transport/spawn-exec.ts';
 import { fcParams } from './setup-fc.ts';
 
-test('property: mcpServerConfig preserves all servers across stdio and http/sse transports', () => {
+test('property: mcpServerConfig preserves all servers across stdio and http/sse transports', async () => {
   const serverArb = fc.oneof(
     fc.record({
       transport: fc.constant('stdio' as const),
@@ -46,7 +46,7 @@ test('property: mcpServerConfig preserves all servers across stdio and http/sse 
     }),
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(fc.array(serverArb, { maxLength: 5 }), (servers) => {
       const uniqueNames = new Set(servers.map((s) => s.name));
       const config = mcpServerConfig(
@@ -90,8 +90,8 @@ test('attachmentPaths decodes file URLs, passes local/Windows paths, and rejects
   assert.throws(() => attachmentPaths([{ uri: 'data:text/plain,hi' }]), /cannot pass/);
 });
 
-test('property: draftFromLine and parseQuestions normalize arbitrary permission payloads cleanly', () => {
-  fc.assert(
+test('property: draftFromLine and parseQuestions normalize arbitrary permission payloads cleanly', async () => {
+  await fc.assert(
     fc.property(
       fc.record({
         id: fc.option(fc.string({ minLength: 1, maxLength: 8 }), { nil: undefined }),

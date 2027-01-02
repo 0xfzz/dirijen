@@ -16,6 +16,7 @@
  * @covers packages/web/src/client/lib/shell-signal-state.ts
  * @covers packages/web/src/client/lib/shell-signals.ts
  */
+import { TLA } from 'tla';
 import {
   type CrossPanelFileTarget,
   consumePendingParticipant,
@@ -53,20 +54,17 @@ export const consumeFile = (session: 's1' | 's2') => {
   lastMatched = consumed.matched !== null;
 };
 
-/** @always */
-export const consumeMismatchPreservesPending = (before: {
-  pendingSession: SessionId;
-  pendingPath: FilePath;
-}) => {
-  if (lastAction !== 'consume_file' || lastMatched) return true;
-  return before.pendingSession === pendingSession && before.pendingPath === pendingPath;
-};
+export const consumeMismatchPreservesPending = TLA.always(
+  (before: { pendingSession: SessionId; pendingPath: FilePath }) => {
+    if (lastAction !== 'consume_file' || lastMatched) return true;
+    return before.pendingSession === pendingSession && before.pendingPath === pendingPath;
+  },
+);
 
-/** @always */
-export const consumeMatchClearsPending = (before: { pendingSession: SessionId }) => {
+export const consumeMatchClearsPending = TLA.always((before: { pendingSession: SessionId }) => {
   if (lastAction !== 'consume_file' || !lastMatched) return true;
   return before.pendingSession !== 'none' && pendingSession === 'none' && pendingPath === 'none';
-};
+});
 
 export const pendingTargetPaired = () => (pendingSession === 'none') === (pendingPath === 'none');
 

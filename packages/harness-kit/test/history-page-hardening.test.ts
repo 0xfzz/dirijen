@@ -94,8 +94,8 @@ test('incremental cursors reject foreign values and zero/empty are the oldest pa
   }
 });
 
-test('property: incremental backward windows cover sparse native sequences exactly once', () => {
-  fc.assert(
+test('property: incremental backward windows cover sparse native sequences exactly once', async () => {
+  await fc.assert(
     fc.property(
       fc.uniqueArray(fc.integer({ min: 0, max: 200 }), { maxLength: 35 }),
       fc.option(fc.integer({ min: -5, max: 250 }), { nil: undefined }),

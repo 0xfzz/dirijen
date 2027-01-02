@@ -344,8 +344,7 @@ const mcpEnvRecordMirror = (server: ServerSpec): Record<string, string> | undefi
 };
 
 type EntryOutcome =
-  | { ok: true; entry: Record<string, unknown> }
-  | { ok: false; reason: 'missing_command' | 'missing_url' };
+  { ok: true; entry: Record<string, unknown> } | { ok: false; reason: 'missing_command' | 'missing_url' };
 
 const serverEntryMirror = (server: ServerSpec): EntryOutcome => {
   if (server.transport === 'stdio') {

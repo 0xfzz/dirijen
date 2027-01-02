@@ -15,6 +15,7 @@
  * Exclusions: `store.ts` `indexItem` ignoring empty text, FTS/chunk writes,
  * flushDelta's index side effects.
  */
+import { TLA } from 'tla';
 import { appendPendingDelta, type PendingDelta } from '../src/store/deltas.ts';
 
 type Kind = 'none' | 'text' | 'thinking';
@@ -126,33 +127,27 @@ export const append = (session: SessionId, kind: 'text' | 'thinking', text: 'a' 
 export const retainedContentStaysBelowMax = () =>
   (kindS1 === 'none' || (lenS1 >= 1 && lenS1 < 2)) && (kindS2 === 'none' || (lenS2 >= 1 && lenS2 < 2));
 
-/** @always */
-export const appendRules = (before: {
-  kindS1: Kind;
-  lenS1: 0 | 1 | 2;
-  seqS1: Seq;
-  kindS2: Kind;
-  lenS2: 0 | 1 | 2;
-  seqS2: Seq;
-}) => {
-  if (lastOp !== 'append') return true;
-  const targetKind = lastSession === 's1' ? before.kindS1 : before.kindS2;
-  const targetLen = lastSession === 's1' ? before.lenS1 : before.lenS2;
-  const targetSeq = lastSession === 's1' ? before.seqS1 : before.seqS2;
-  const wantKind = expectedKind(targetKind, targetLen, lastKind, lastLen);
-  const wantLen = expectedLen(targetKind, targetLen, lastKind, lastLen);
-  const wantFlushed = expectedFlushed(targetKind, targetLen, lastKind, lastLen);
-  const wantSeq = targetKind === 'none' || targetKind !== lastKind ? lastSeq : targetSeq;
-  if (deltaFlushed !== wantFlushed) return false;
-  const otherUnchanged =
-    lastSession === 's1'
-      ? kindS2 === before.kindS2 && lenS2 === before.lenS2 && seqS2 === before.seqS2
-      : kindS1 === before.kindS1 && lenS1 === before.lenS1 && seqS1 === before.seqS1;
-  if (!otherUnchanged) return false;
-  if (lastSession === 's1') {
-    if (kindS1 !== wantKind || lenS1 !== wantLen) return false;
-    return wantKind === 'none' ? seqS1 === 1 : seqS1 === wantSeq;
-  }
-  if (kindS2 !== wantKind || lenS2 !== wantLen) return false;
-  return wantKind === 'none' ? seqS2 === 1 : seqS2 === wantSeq;
-};
+export const appendRules = TLA.always(
+  (before: { kindS1: Kind; lenS1: 0 | 1 | 2; seqS1: Seq; kindS2: Kind; lenS2: 0 | 1 | 2; seqS2: Seq }) => {
+    if (lastOp !== 'append') return true;
+    const targetKind = lastSession === 's1' ? before.kindS1 : before.kindS2;
+    const targetLen = lastSession === 's1' ? before.lenS1 : before.lenS2;
+    const targetSeq = lastSession === 's1' ? before.seqS1 : before.seqS2;
+    const wantKind = expectedKind(targetKind, targetLen, lastKind, lastLen);
+    const wantLen = expectedLen(targetKind, targetLen, lastKind, lastLen);
+    const wantFlushed = expectedFlushed(targetKind, targetLen, lastKind, lastLen);
+    const wantSeq = targetKind === 'none' || targetKind !== lastKind ? lastSeq : targetSeq;
+    if (deltaFlushed !== wantFlushed) return false;
+    const otherUnchanged =
+      lastSession === 's1'
+        ? kindS2 === before.kindS2 && lenS2 === before.lenS2 && seqS2 === before.seqS2
+        : kindS1 === before.kindS1 && lenS1 === before.lenS1 && seqS1 === before.seqS1;
+    if (!otherUnchanged) return false;
+    if (lastSession === 's1') {
+      if (kindS1 !== wantKind || lenS1 !== wantLen) return false;
+      return wantKind === 'none' ? seqS1 === 1 : seqS1 === wantSeq;
+    }
+    if (kindS2 !== wantKind || lenS2 !== wantLen) return false;
+    return wantKind === 'none' ? seqS2 === 1 : seqS2 === wantSeq;
+  },
+);

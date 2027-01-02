@@ -20,8 +20,8 @@ const stateArb = fc.constantFrom(...HARNESS_STATES);
 // run is ever discarded to satisfy a precondition.
 const liveStateArb = fc.constantFrom(...HARNESS_STATES.filter((state) => !TERMINAL_STATES.includes(state)));
 
-test('property: every live state can reach every terminal state', () => {
-  fc.assert(
+test('property: every live state can reach every terminal state', async () => {
+  await fc.assert(
     fc.property(liveStateArb, (from) => {
       for (const terminal of TERMINAL_STATES) {
         assert.equal(canTransition(from, terminal), true, `${from} -> ${terminal}`);
@@ -31,9 +31,9 @@ test('property: every live state can reach every terminal state', () => {
   );
 });
 
-test('property: a generated attempt sequence agrees with the table at every step', () => {
+test('property: a generated attempt sequence agrees with the table at every step', async () => {
   const attemptsArb = fc.array(fc.tuple(stateArb, stateArb), { maxLength: 12 });
-  fc.assert(
+  await fc.assert(
     fc.property(attemptsArb, (attempts) => {
       for (const [from, to] of attempts) {
         const legal = canTransition(from, to);
@@ -57,8 +57,8 @@ test('property: a generated attempt sequence agrees with the table at every step
   );
 });
 
-test('property: staying in the same state is always legal, terminal states included', () => {
-  fc.assert(
+test('property: staying in the same state is always legal, terminal states included', async () => {
+  await fc.assert(
     fc.property(stateArb, (state) => {
       assert.equal(canTransition(state, state), true);
       assert.equal(transition(state, state, { strict: true }), state);
@@ -67,8 +67,8 @@ test('property: staying in the same state is always legal, terminal states inclu
   );
 });
 
-test('property: transition() agrees with canTransition() in strict and lenient modes', () => {
-  fc.assert(
+test('property: transition() agrees with canTransition() in strict and lenient modes', async () => {
+  await fc.assert(
     fc.property(stateArb, stateArb, (from, to) => {
       if (canTransition(from, to)) {
         assert.equal(transition(from, to, { strict: true }), to);
@@ -101,8 +101,8 @@ test('property: transition() agrees with canTransition() in strict and lenient m
   );
 });
 
-test('property: the table has no duplicates, self-loops, or unknown targets', () => {
-  fc.assert(
+test('property: the table has no duplicates, self-loops, or unknown targets', async () => {
+  await fc.assert(
     fc.property(stateArb, (from) => {
       const targets = TRANSITIONS[from];
       assert.equal(new Set(targets).size, targets.length, `duplicate targets from ${from}`);
@@ -115,8 +115,8 @@ test('property: the table has no duplicates, self-loops, or unknown targets', ()
   );
 });
 
-test('property: unknown can reach every state (a lost process can be reclassified)', () => {
-  fc.assert(
+test('property: unknown can reach every state (a lost process can be reclassified)', async () => {
+  await fc.assert(
     fc.property(stateArb, (to) => {
       assert.equal(canTransition('unknown', to), true, `unknown -> ${to}`);
     }),
@@ -124,8 +124,8 @@ test('property: unknown can reach every state (a lost process can be reclassifie
   );
 });
 
-test('property: blocked is reachable only from working or unknown', () => {
-  fc.assert(
+test('property: blocked is reachable only from working or unknown', async () => {
+  await fc.assert(
     fc.property(stateArb, (from) => {
       if (from !== 'blocked' && canTransition(from, 'blocked')) {
         assert.ok(from === 'working' || from === 'unknown', `${from} -> blocked`);
@@ -140,8 +140,8 @@ test('property: blocked can settle to idle when no question survives', () => {
   assert.equal(transition('blocked', 'idle', { strict: true }), 'idle');
 });
 
-test('property: promptable is exactly "not starting and not working"', () => {
-  fc.assert(
+test('property: promptable is exactly "not starting and not working"', async () => {
+  await fc.assert(
     fc.property(stateArb, (state: HarnessState) => {
       assert.equal(
         (PROMPTABLE_STATES as readonly string[]).includes(state),

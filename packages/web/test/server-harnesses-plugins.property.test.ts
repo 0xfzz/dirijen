@@ -35,7 +35,7 @@ import { openWebDatabase } from '../src/server/state/sqlite-db.ts';
 import { fcParams } from './setup-fc.ts';
 
 test('server/harnesses/*: discovery, assets, installer, loader, storage, store, and manager edge paths', async () => {
-  fc.assert(
+  await fc.assert(
     fc.property(fc.stringMatching(/^[a-z0-9]{1,8}$/), (stem) => {
       assert.equal(isModuleFile(`${stem}.mjs`), true);
       assert.equal(isModuleFile(`${stem}.txt`), false);

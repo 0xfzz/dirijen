@@ -42,14 +42,7 @@ type Media =
   | 'unknown';
 
 type NameCase =
-  | 'clean'
-  | 'quotes'
-  | 'backslash'
-  | 'controls'
-  | 'long'
-  | 'dangerous_only'
-  | 'path'
-  | 'unicode';
+  'clean' | 'quotes' | 'backslash' | 'controls' | 'long' | 'dangerous_only' | 'path' | 'unicode';
 
 let media: Media = 'null';
 let inlineSafe = false;

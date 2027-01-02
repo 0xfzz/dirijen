@@ -21,14 +21,7 @@ import { SpawnAgentDialog } from '../spawn-agent-dialog.tsx';
 import type { ComposerToolbarSessionContext } from './types.ts';
 
 export type ToolbarDialogId =
-  | 'spawn'
-  | 'delegate'
-  | 'session'
-  | 'plugin'
-  | 'recipe'
-  | 'prompts'
-  | 'mode'
-  | 'details';
+  'spawn' | 'delegate' | 'session' | 'plugin' | 'recipe' | 'prompts' | 'mode' | 'details';
 
 const SessionDetailsDialogSurface = defineSurface('composer.sessionDetails', SessionDetailsDialog);
 

@@ -812,7 +812,7 @@ test('session search surfaces un-imported native sessions and prompt submit impo
     version: 'test',
   });
   t.after(async () => {
-    wire.dispose();
+    await wire.dispose();
     await rm(dir, { recursive: true, force: true });
   });
 

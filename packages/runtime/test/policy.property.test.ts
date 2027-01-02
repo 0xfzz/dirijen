@@ -101,8 +101,8 @@ const explain = (rules: readonly RawRule[], intent: PolicyIntent) => {
   return policy.explain(intent);
 };
 
-test('property: a literal glob matches exactly itself and nothing longer', () => {
-  fc.assert(
+test('property: a literal glob matches exactly itself and nothing longer', async () => {
+  await fc.assert(
     fc.property(literalTextArb, fc.string({ minLength: 1 }), (pattern, suffix) => {
       const regex = globToRegExp(pattern);
       assert.equal(regex.test(pattern), true);
@@ -112,14 +112,14 @@ test('property: a literal glob matches exactly itself and nothing longer', () =>
   );
 });
 
-test('property: `*` spans any run, `?` spans exactly one char', () => {
-  fc.assert(
+test('property: `*` spans any run, `?` spans exactly one char', async () => {
+  await fc.assert(
     fc.property(literalTextArb, literalTextArb, literalTextArb, (prefix, middle, suffix) => {
       assert.equal(globToRegExp(`${prefix}*${suffix}`).test(`${prefix}${middle}${suffix}`), true);
     }),
     fcParams,
   );
-  fc.assert(
+  await fc.assert(
     fc.property(literalCharArb, singleUnitArb, literalCharArb, (left, mid, right) => {
       const regex = globToRegExp(`${left}?${right}`);
       assert.equal(regex.test(`${left}${mid}${right}`), true);
@@ -130,8 +130,8 @@ test('property: `*` spans any run, `?` spans exactly one char', () => {
   );
 });
 
-test('property: the winning action does not depend on rule order', () => {
-  fc.assert(
+test('property: the winning action does not depend on rule order', async () => {
+  await fc.assert(
     fc.property(
       fc.array(ruleArb, { maxLength: 8 }),
       intentArb,
@@ -150,7 +150,7 @@ test('property: the winning action does not depend on rule order', () => {
   );
 });
 
-test('property: an exact deny beats a blanket allow wherever each sits', () => {
+test('property: an exact deny beats a blanket allow wherever each sits', async () => {
   const fullIntentArb = fc.record({
     sessionId: fc.string(),
     agent: fc.string(),
@@ -161,7 +161,7 @@ test('property: an exact deny beats a blanket allow wherever each sits', () => {
   });
   // Noise rules carry a NUL-suffixed agent that (practically) never equals the
   // intent's; even if one did, the exact deny still outranks any allow.
-  fc.assert(
+  await fc.assert(
     fc.property(
       fullIntentArb,
       fc.constantFrom<PolicyAction>('reject_once', 'reject_always', 'abort'),
@@ -186,8 +186,8 @@ test('property: an exact deny beats a blanket allow wherever each sits', () => {
   );
 });
 
-test('property: an empty policy denies every intent', () => {
-  fc.assert(
+test('property: an empty policy denies every intent', async () => {
+  await fc.assert(
     fc.property(intentArb, (intent) => {
       const decision = createPolicy().explain(intent);
       assert.equal(decision.action, 'reject_once');
@@ -210,8 +210,8 @@ const wildcardCommandPatternArb = fc.oneof(
   fc.string().map((lead) => `${lead} *`),
 );
 
-test('property: a wildcard allow never approves a compound command', () => {
-  fc.assert(
+test('property: a wildcard allow never approves a compound command', async () => {
+  await fc.assert(
     fc.property(compoundCommandArb, wildcardCommandPatternArb, (command, pattern) => {
       assert.equal(isCompoundCommand(command), true);
       const decision = explain([{ match: { command: pattern }, action: 'allow_once' }], { command });
@@ -222,8 +222,8 @@ test('property: a wildcard allow never approves a compound command', () => {
   );
 });
 
-test('property: an exact literal rule may still approve the compound command written out', () => {
-  fc.assert(
+test('property: an exact literal rule may still approve the compound command written out', async () => {
+  await fc.assert(
     fc.property(compoundCommandArb, (command) => {
       const decision = explain([{ match: { command }, action: 'allow_once' }], { command });
       assert.equal(decision.action, 'allow_once');
@@ -245,8 +245,8 @@ const wildcardPathPatternArb = fc.oneof(
   fc.string().map((lead) => `${lead}/*`),
 );
 
-test('property: a wildcard allow never approves an escaping path', () => {
-  fc.assert(
+test('property: a wildcard allow never approves an escaping path', async () => {
+  await fc.assert(
     fc.property(escapingPathArb, wildcardPathPatternArb, (path, pattern) => {
       assert.equal(isEscapingPath(path), true);
       const decision = explain([{ match: { path: pattern }, action: 'allow_once' }], { path });
@@ -257,7 +257,7 @@ test('property: a wildcard allow never approves an escaping path', () => {
   );
 });
 
-test('property: forgetSession removes exactly the rules scoped to that session', () => {
+test('property: forgetSession removes exactly the rules scoped to that session', async () => {
   const scopedRuleArb: fc.Arbitrary<RawRule> = fc
     .tuple(fc.constantFrom(...POLICY_ACTIONS), fc.option(fc.string(), { nil: undefined }))
     .map(
@@ -267,7 +267,7 @@ test('property: forgetSession removes exactly the rules scoped to that session',
       }),
     );
 
-  fc.assert(
+  await fc.assert(
     fc.property(fc.array(scopedRuleArb, { maxLength: 8 }), fc.string(), (rules, target) => {
       const policy = createPolicy();
       policy.add([...rules]);
@@ -288,7 +288,7 @@ test('property: forgetSession removes exactly the rules scoped to that session',
 const ALLOW_KINDS: readonly AttentionOptionKind[] = ['allow_once', 'allow_always'];
 const REJECT_KINDS: readonly AttentionOptionKind[] = ['reject_once', 'reject_always'];
 
-test('property: bindOutcome stays inside the action tier and never crosses it', () => {
+test('property: bindOutcome stays inside the action tier and never crosses it', async () => {
   const optionsArb = fc
     .array(fc.constantFrom(...ATTENTION_OPTION_KINDS), { maxLength: 6 })
     .map((kinds): AttentionOption[] =>
@@ -306,7 +306,7 @@ test('property: bindOutcome stays inside the action tier and never crosses it', 
     options,
   });
 
-  fc.assert(
+  await fc.assert(
     fc.property(fc.constantFrom(...POLICY_ACTIONS), optionsArb, (action, options) => {
       const outcome = bindOutcome(action, requestWith(options));
       if (action === 'defer') return assert.deepEqual(outcome, { type: 'deferred' });

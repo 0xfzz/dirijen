@@ -74,8 +74,8 @@ const deltaArb = fc.array(
   },
 );
 
-test('property: text and thinking deltas concatenate in arrival order', () => {
-  fc.assert(
+test('property: text and thinking deltas concatenate in arrival order', async () => {
+  await fc.assert(
     fc.property(deltaArb, (deltas) => {
       const messages = project(deltaItems(deltas));
       assert.equal(messages.length, 1);
@@ -99,8 +99,8 @@ test('property: text and thinking deltas concatenate in arrival order', () => {
   );
 });
 
-test('property: projecting twice reproduces the thread, with no shared blocks', () => {
-  fc.assert(
+test('property: projecting twice reproduces the thread, with no shared blocks', async () => {
+  await fc.assert(
     fc.property(deltaArb, (deltas) => {
       const items = deltaItems(deltas);
       const first = project(items);
@@ -129,8 +129,8 @@ const mixedStreamArb = fc
     ...deltaItems(deltas).map((item, index) => ({ ...item, seq: index + 2 })),
   ]);
 
-test('property: beforeSeq/afterSeq select exactly the items they document', () => {
-  fc.assert(
+test('property: beforeSeq/afterSeq select exactly the items they document', async () => {
+  await fc.assert(
     fc.property(
       mixedStreamArb,
       fc.integer({ min: 0, max: 12 }),
@@ -150,8 +150,8 @@ test('property: beforeSeq/afterSeq select exactly the items they document', () =
   );
 });
 
-test('property: roles and limit select exactly what they document', () => {
-  fc.assert(
+test('property: roles and limit select exactly what they document', async () => {
+  await fc.assert(
     fc.property(
       mixedStreamArb,
       fc.array(fc.constantFrom<MessageRole>('user', 'assistant', 'tool', 'system'), {
@@ -172,8 +172,8 @@ test('property: roles and limit select exactly what they document', () => {
   );
 });
 
-test('property: call + progress + result folds into one tool block', () => {
-  fc.assert(
+test('property: call + progress + result folds into one tool block', async () => {
+  await fc.assert(
     fc.property(
       fc.string(),
       fc.array(fc.string(), { maxLength: 6 }),
@@ -204,8 +204,8 @@ test('property: call + progress + result folds into one tool block', () => {
   );
 });
 
-test('property: a rollback cuts every message from the rolled-back turn on', () => {
-  fc.assert(
+test('property: a rollback cuts every message from the rolled-back turn on', async () => {
+  await fc.assert(
     fc.property(
       fc.string(),
       fc.array(fc.string(), { maxLength: 4 }),
@@ -260,8 +260,8 @@ test('property: a rollback cuts every message from the rolled-back turn on', () 
   );
 });
 
-test('property: a new session resets the projection', () => {
-  fc.assert(
+test('property: a new session resets the projection', async () => {
+  await fc.assert(
     fc.property(
       fc.array(fc.string(), { maxLength: 4 }),
       fc.array(fc.string(), { maxLength: 4 }),

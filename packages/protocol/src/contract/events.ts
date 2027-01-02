@@ -102,15 +102,7 @@ export interface ConfigOption {
  * harness's tool names).
  */
 export type ToolKind =
-  | 'read'
-  | 'edit'
-  | 'delete'
-  | 'move'
-  | 'search'
-  | 'execute'
-  | 'think'
-  | 'fetch'
-  | 'other';
+  'read' | 'edit' | 'delete' | 'move' | 'search' | 'execute' | 'think' | 'fetch' | 'other';
 
 export const TOOL_KINDS = [
   'read',
@@ -320,13 +312,7 @@ export type AgentEvent =
   | { type: 'raw'; transport: string; payload: unknown };
 
 export type FailureClass =
-  | 'usage_limit'
-  | 'rate_limit'
-  | 'auth'
-  | 'provider_error'
-  | 'transport_error'
-  | 'harness_crash'
-  | 'unknown';
+  'usage_limit' | 'rate_limit' | 'auth' | 'provider_error' | 'transport_error' | 'harness_crash' | 'unknown';
 
 export type AgentEventType = AgentEvent['type'];
 

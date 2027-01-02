@@ -33,8 +33,7 @@ export interface AquariumStoreOptions {
 }
 
 export type AquariumSaveStatus =
-  | { readonly state: 'idle' | 'saving' | 'saved' }
-  | { readonly state: 'error'; readonly message: string };
+  { readonly state: 'idle' | 'saving' | 'saved' } | { readonly state: 'error'; readonly message: string };
 export type AquariumSaveStatusListener = (status: AquariumSaveStatus) => void;
 
 interface PendingAquariumSave {

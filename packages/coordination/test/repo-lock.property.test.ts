@@ -176,8 +176,8 @@ test('property: critical sections never overlap, whatever order the filesystem c
   );
 });
 
-test('property: only a complete owner record parses, so partial writes are never taken over', () => {
-  fc.assert(
+test('property: only a complete owner record parses, so partial writes are never taken over', async () => {
+  await fc.assert(
     fc.property(fc.nat(), fc.stringMatching(/^[a-f0-9]{1,32}$/), fc.nat(), (pid, token, cut) => {
       const content = JSON.stringify({ pid, token });
       assert.deepEqual(parseLockOwner(content), { pid, token });

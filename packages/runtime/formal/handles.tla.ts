@@ -25,7 +25,9 @@
  * in-flight open, field syncing (`model`/`mode`/`effort`), grace-close timers,
  * actual adapter processes.
  */
+
 import type { McpServerSpec } from '@dirijen/protocol';
+import { TLA } from 'tla';
 import { HOST_MCP_SERVER_NAME, mergeSessionMcpServers } from '../src/sessions/session/mcp-surface.ts';
 
 type SessionId = 's1' | 's2' | 's3';
@@ -176,22 +178,20 @@ export const timestampsWithinClock = () => {
   return true;
 };
 
-/** @always */
-export const openMatchesSourceSweepThenLru = (before: { handles: HandleEntry[] }) => {
+export const openMatchesSourceSweepThenLru = TLA.always((before: { handles: HandleEntry[] }) => {
   if (lastAction !== 'open' || lastSession === 'none') return true;
   const expected = sourceOpenResult(before.handles, lastSession, clock);
   return samePool(handles, expected);
-};
+});
 
-/** @always */
-export const openNeverDropsPinnedHandles = (before: { handles: HandleEntry[] }) => {
+export const openNeverDropsPinnedHandles = TLA.always((before: { handles: HandleEntry[] }) => {
   if (lastAction !== 'open') return true;
   for (const entry of before.handles) {
     if (!isPinned(entry.session)) continue;
     if (findHandle(entry.session) === undefined) return false;
   }
   return true;
-};
+});
 
 export const pinnedHandlesNeverExpiredByOpen = () => {
   if (lastAction !== 'open') return true;
@@ -212,17 +212,14 @@ export const openCapExceededOnlyWhenRestPinned = () => {
   return true;
 };
 
-/** @always */
-export const dedupeOpenLeavesPoolAndInFlightAlone = (before: {
-  handles: HandleEntry[];
-  inFlight: SessionId | 'none';
-}) => {
-  if (lastAction !== 'dedupe') return true;
-  return samePool(handles, before.handles) && inFlight === before.inFlight && inFlight !== 'none';
-};
+export const dedupeOpenLeavesPoolAndInFlightAlone = TLA.always(
+  (before: { handles: HandleEntry[]; inFlight: SessionId | 'none' }) => {
+    if (lastAction !== 'dedupe') return true;
+    return samePool(handles, before.handles) && inFlight === before.inFlight && inFlight !== 'none';
+  },
+);
 
-/** @always */
-export const touchRefreshesOnlyExistingEntry = (before: { handles: HandleEntry[] }) => {
+export const touchRefreshesOnlyExistingEntry = TLA.always((before: { handles: HandleEntry[] }) => {
   if (lastAction !== 'touch' || lastSession === 'none') return true;
   const had = before.handles.some((entry) => entry.session === lastSession);
   if (!had) return samePool(handles, before.handles);
@@ -236,14 +233,13 @@ export const touchRefreshesOnlyExistingEntry = (before: { handles: HandleEntry[]
     if (!sameEntry(entry, now)) return false;
   }
   return true;
-};
+});
 
-/** @always */
-export const closeRemovesOnlyTarget = (before: { handles: HandleEntry[] }) => {
+export const closeRemovesOnlyTarget = TLA.always((before: { handles: HandleEntry[] }) => {
   if (lastAction !== 'close' || lastSession === 'none') return true;
   const expected = before.handles.filter((entry) => entry.session !== lastSession);
   return samePool(handles, expected);
-};
+});
 
 export const openActionClearsInFlight = () => lastAction !== 'open' || inFlight === 'none';
 

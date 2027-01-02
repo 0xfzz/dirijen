@@ -45,6 +45,7 @@
  * sleeps/iterator cleanup, `sessionTokenCache`/authority revocation,
  * spawn/direct `prompt()` paths.
  */
+import { TLA } from 'tla';
 import { canTransitionParticipant, isTerminalParticipantState } from '../src/participant/fsm.ts';
 import type { ParticipantState } from '../src/types.ts';
 import {
@@ -287,72 +288,77 @@ export const childSettles = () => {
   childState = 'terminal';
 };
 
-/** @always */
-export const blockedNeverTransitionsToCompleted = (before: { pState: ParticipantState }) =>
-  before.pState !== 'blocked' || pState !== 'completed';
+export const blockedNeverTransitionsToCompleted = TLA.always(
+  (before: { pState: ParticipantState }) => before.pState !== 'blocked' || pState !== 'completed',
+);
 
-/** @always */
-export const explicitReportSourceIsSticky = (before: { reportSource: ReportSource }) =>
-  before.reportSource !== 'explicit_cli' || reportSource === 'explicit_cli';
+export const explicitReportSourceIsSticky = TLA.always(
+  (before: { reportSource: ReportSource }) =>
+    before.reportSource !== 'explicit_cli' || reportSource === 'explicit_cli',
+);
 
-/** @always */
-export const implicitCompletionOnlyWhenAllowed = (before: {
-  pState: ParticipantState;
-  reportSource: ReportSource;
-  autoSettle: AutoSettle;
-  isRoot: boolean;
-  askKind: AskKind;
-  queuedPrompts: number;
-  childState: ChildState;
-}) =>
-  pState !== 'completed' ||
-  reportSource !== 'implicit_turn_end' ||
-  (before.reportSource !== 'explicit_cli' &&
-    before.pState !== 'blocked' &&
-    before.askKind === 'none' &&
-    before.queuedPrompts === 0 &&
-    before.childState !== 'active' &&
-    !before.isRoot &&
-    before.autoSettle !== 'explicit_only');
+export const implicitCompletionOnlyWhenAllowed = TLA.always(
+  (before: {
+    pState: ParticipantState;
+    reportSource: ReportSource;
+    autoSettle: AutoSettle;
+    isRoot: boolean;
+    askKind: AskKind;
+    queuedPrompts: number;
+    childState: ChildState;
+  }) =>
+    pState !== 'completed' ||
+    reportSource !== 'implicit_turn_end' ||
+    (before.reportSource !== 'explicit_cli' &&
+      before.pState !== 'blocked' &&
+      before.askKind === 'none' &&
+      before.queuedPrompts === 0 &&
+      before.childState !== 'active' &&
+      !before.isRoot &&
+      before.autoSettle !== 'explicit_only'),
+);
 
 export const failedParticipantHasNoActiveChild = () => pState !== 'failed' || childState !== 'active';
 
-/** @always */
-export const childCascadeOnFailure = (before: { pState: ParticipantState; childState: ChildState }) =>
-  before.pState === 'failed' ||
-  pState !== 'failed' ||
-  before.childState !== 'active' ||
-  childState !== 'active';
+export const childCascadeOnFailure = TLA.always(
+  (before: { pState: ParticipantState; childState: ChildState }) =>
+    before.pState === 'failed' ||
+    pState !== 'failed' ||
+    before.childState !== 'active' ||
+    childState !== 'active',
+);
 
-/** @always */
-export const childTerminalIsSticky = (before: { childState: ChildState }) =>
-  before.childState !== 'terminal' || childState === 'terminal';
+export const childTerminalIsSticky = TLA.always(
+  (before: { childState: ChildState }) => before.childState !== 'terminal' || childState === 'terminal',
+);
 
 export const blockedParticipantHasNoArmedTimeout = () => pState !== 'blocked' || !timeoutArmed;
 
-/** @always */
-export const closedWatchFreezesState = (before: {
-  closed: boolean;
-  pState: ParticipantState;
-  reportSource: ReportSource;
-  askKind: AskKind;
-  queuedPrompts: number;
-  childState: ChildState;
-  timeoutArmed: boolean;
-  timeoutPaused: boolean;
-}) =>
-  !before.closed ||
-  (pState === before.pState &&
-    reportSource === before.reportSource &&
-    askKind === before.askKind &&
-    queuedPrompts === before.queuedPrompts &&
-    childState === before.childState &&
-    timeoutArmed === before.timeoutArmed &&
-    timeoutPaused === before.timeoutPaused);
+export const closedWatchFreezesState = TLA.always(
+  (before: {
+    closed: boolean;
+    pState: ParticipantState;
+    reportSource: ReportSource;
+    askKind: AskKind;
+    queuedPrompts: number;
+    childState: ChildState;
+    timeoutArmed: boolean;
+    timeoutPaused: boolean;
+  }) =>
+    !before.closed ||
+    (pState === before.pState &&
+      reportSource === before.reportSource &&
+      askKind === before.askKind &&
+      queuedPrompts === before.queuedPrompts &&
+      childState === before.childState &&
+      timeoutArmed === before.timeoutArmed &&
+      timeoutPaused === before.timeoutPaused),
+);
 
-/** @always */
-export const terminalStateIsStable = (before: { pState: ParticipantState }) =>
-  !isTerminalParticipantState(before.pState) || pState === before.pState;
+export const terminalStateIsStable = TLA.always(
+  (before: { pState: ParticipantState }) =>
+    !isTerminalParticipantState(before.pState) || pState === before.pState,
+);
 
 export const implicitCompletedRespectsRootAndAutoSettle = () =>
   !(pState === 'completed' && reportSource === 'implicit_turn_end') ||

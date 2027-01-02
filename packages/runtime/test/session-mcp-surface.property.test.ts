@@ -72,8 +72,8 @@ const generatedSpecArb: fc.Arbitrary<GeneratedSpec> = fc.oneof(stdioSpecArb, rem
 
 const specsArb = fc.array(generatedSpecArb, { maxLength: 3 });
 
-test('property: session MCP merge is capability-gated, deduped, deterministic, idempotent, and non-mutating', () => {
-  fc.assert(
+test('property: session MCP merge is capability-gated, deduped, deterministic, idempotent, and non-mutating', async () => {
+  await fc.assert(
     fc.property(fc.boolean(), specsArb, specsArb, (mcp, persistedGen, hostGen) => {
       const persisted = deepFreeze(persistedGen.map((entry) => entry.spec));
       const host = deepFreeze(hostGen.map((entry) => entry.spec));
@@ -152,8 +152,8 @@ test('property: session MCP merge is capability-gated, deduped, deterministic, i
   );
 });
 
-test('property: sanitizeHostMcpStatus redacts generated URL credentials, query tokens, and env secrets', () => {
-  fc.assert(
+test('property: sanitizeHostMcpStatus redacts generated URL credentials, query tokens, and env secrets', async () => {
+  await fc.assert(
     fc.property(
       nameArb,
       secretArb,

@@ -17,14 +17,12 @@
  * (`rules.tla.ts` maps them), exit/queue cleanup (`app-server-exit.tla.ts`),
  * exact DirijenError construction/text for `steer` and `next()`.
  */
+import { TLA } from 'tla';
+
 type SendPhase = 'idle' | 'requesting' | 'active' | 'completed' | 'start_failed' | 'aborted';
 type AttentionMode = 'none' | 'without_on_request' | 'with_on_request';
 type NotificationEffect =
-  | 'none'
-  | 'provider_error_and_completed'
-  | 'failed_completed_suppressed'
-  | 'error_event'
-  | 'other';
+  'none' | 'provider_error_and_completed' | 'failed_completed_suppressed' | 'error_event' | 'other';
 type NotificationKind =
   | 'turn_completed_failed'
   | 'error_event'
@@ -162,32 +160,28 @@ export const notificationEffectMatchesErrorSeen = () => {
   return true;
 };
 
-/** @always */
-export const errorSeenStepRules = (before: {
-  turnErrorSeen: boolean;
-  sendPhase: SendPhase;
-  lastNotificationEffect: NotificationEffect;
-}) => {
-  if (lastNotificationEffect === 'other') return turnErrorSeen === before.turnErrorSeen;
-  if (lastNotificationEffect === 'provider_error_and_completed') {
-    return !turnErrorSeen && !before.turnErrorSeen;
-  }
-  if (lastNotificationEffect === 'failed_completed_suppressed') {
-    return turnErrorSeen && before.turnErrorSeen;
-  }
-  if (lastNotificationEffect === 'error_event') return turnErrorSeen;
-  if (!turnErrorSeen && before.turnErrorSeen) return sendPhase === 'active';
-  return turnErrorSeen === before.turnErrorSeen;
-};
+export const errorSeenStepRules = TLA.always(
+  (before: { turnErrorSeen: boolean; sendPhase: SendPhase; lastNotificationEffect: NotificationEffect }) => {
+    if (lastNotificationEffect === 'other') return turnErrorSeen === before.turnErrorSeen;
+    if (lastNotificationEffect === 'provider_error_and_completed') {
+      return !turnErrorSeen && !before.turnErrorSeen;
+    }
+    if (lastNotificationEffect === 'failed_completed_suppressed') {
+      return turnErrorSeen && before.turnErrorSeen;
+    }
+    if (lastNotificationEffect === 'error_event') return turnErrorSeen;
+    if (!turnErrorSeen && before.turnErrorSeen) return sendPhase === 'active';
+    return turnErrorSeen === before.turnErrorSeen;
+  },
+);
 
-/** @always */
-export const sessionStartStepRules = (before: { sessionStarted: 0 | 1 | 2 }) => {
+export const sessionStartStepRules = TLA.always((before: { sessionStarted: 0 | 1 | 2 }) => {
   if (sessionStarted < before.sessionStarted) return false;
   if (sessionStarted > before.sessionStarted) {
     return before.sessionStarted === 0 && sessionStarted === 1;
   }
   return true;
-};
+});
 
 export const sessionStartLatchFiresAtMostOnce = () => sessionStarted <= 1;
 

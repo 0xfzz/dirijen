@@ -33,14 +33,7 @@ export type ToolIconId =
   | 'wrench';
 
 export type ToolBodyId =
-  | 'read'
-  | 'file-change'
-  | 'search'
-  | 'shell'
-  | 'fetch'
-  | 'agent'
-  | 'media'
-  | 'generic';
+  'read' | 'file-change' | 'search' | 'shell' | 'fetch' | 'agent' | 'media' | 'generic';
 
 export interface ToolOperationDescriptor {
   readonly operation: ToolOperation;

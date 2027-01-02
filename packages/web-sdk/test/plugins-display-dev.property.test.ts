@@ -90,7 +90,7 @@ test('display/registry & plugins/manifest: snapshot increments and capability al
   assert.ok(probs.some((p) => p.includes('settingsSchema')));
 });
 
-test('plugins/lifecycle-types & plugins/resolver: semver ranges, transitions, quarantine, and cycle detection', () => {
+test('plugins/lifecycle-types & plugins/resolver: semver ranges, transitions, quarantine, and cycle detection', async () => {
   assert.throws(() => assertTransition('disabled', 'active', 'p1'), /cannot move/);
   assert.equal(satisfiesApiVersion('^1.2.3', '1.9.0'), true);
   assert.equal(satisfiesApiVersion('^1.2.3', '1.2.2'), false);
@@ -156,7 +156,7 @@ test('plugins/lifecycle-types & plugins/resolver: semver ranges, transitions, qu
   assert.ok(quarantined.some((q) => q.startsWith('bad-child:')));
   assert.ok(quarantined.some((q) => q.includes('cyc-a:')));
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.uniqueArray(fc.stringMatching(/^[a-z]{1,4}\d$/), { minLength: 1, maxLength: 6 }),
       (ids) => {
@@ -487,8 +487,8 @@ test('dev/ui-linter & dev/bundler: TS AST, regex fallback, Bun bundler, Tailwind
       pluginId: 'test-plug',
     });
     await new Promise((r) => setTimeout(r, 20));
-    watcherReject.close();
-    watcher.close();
+    await watcherReject.close();
+    await watcher.close();
     assert.ok(builds.length >= 1);
     assert.ok(reloadCalls.some((u) => u.includes('/api/plugins/test-plug/reload')));
 
@@ -502,7 +502,7 @@ test('dev/ui-linter & dev/bundler: TS AST, regex fallback, Bun bundler, Tailwind
     await writeFile(join(pluginDir, 'src/client.tsx'), 'export const x = 2;\n');
     await writeFile(join(pluginDir, 'src/client.tsx'), 'export const x = 3;\n');
     await new Promise((r) => setTimeout(r, 200));
-    watcherBad.close();
+    await watcherBad.close();
 
     const nonErrBuild = await buildPlugin({
       root: pluginDir,

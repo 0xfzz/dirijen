@@ -210,7 +210,7 @@ const methodArb = fc.oneof(
 );
 const paramsArb: fc.Arbitrary<unknown> = fc.oneof(realisticParamsArb, garbageArb);
 
-test('property: decisionFor is total, valid, and approves only what the spec approves', () => {
+test('property: decisionFor is total, valid, and approves only what the spec approves', async () => {
   const outcomeArb = fc.oneof(
     fc.record({
       type: fc.constant('selected'),
@@ -235,7 +235,7 @@ test('property: decisionFor is total, valid, and approves only what the spec app
     return 'decline';
   };
 
-  fc.assert(
+  await fc.assert(
     fc.property(outcomeArb, (outcome) => {
       const decision = decisionFor(outcome);
       assert.ok(DECISIONS.has(decision), `decision ${decision} is valid`);
@@ -251,7 +251,7 @@ test('property: decisionFor is total, valid, and approves only what the spec app
   );
 });
 
-test('property: approvalDraft never throws, is null iff unmodeled, and keeps options contained', () => {
+test('property: approvalDraft never throws, is null iff unmodeled, and keeps options contained', async () => {
   const KNOWN_METHODS = ['item/commandExecution/requestApproval', 'item/fileChange/requestApproval'] as const;
   const known = new Set<string>(KNOWN_METHODS);
   const EXPECTED_OPTIONS = [
@@ -278,7 +278,7 @@ test('property: approvalDraft never throws, is null iff unmodeled, and keeps opt
     ),
   });
 
-  fc.assert(
+  await fc.assert(
     fc.property(requestArb, (request) => {
       const draft = approvalDraft(request);
       assert.equal(draft === null, !known.has(request.method));
@@ -305,7 +305,7 @@ test('property: approvalDraft never throws, is null iff unmodeled, and keeps opt
   );
 });
 
-test('property: quotaWindowsFromSnapshot never throws, and windows keep their provider facts', () => {
+test('property: quotaWindowsFromSnapshot never throws, and windows keep their provider facts', async () => {
   const snapshotArb: fc.Arbitrary<unknown> = fc.oneof(
     garbageArb,
     fc.record({
@@ -313,7 +313,7 @@ test('property: quotaWindowsFromSnapshot never throws, and windows keep their pr
       secondary: fc.option(jsonDepth1Arb, { nil: undefined }),
     }),
   );
-  fc.assert(
+  await fc.assert(
     fc.property(snapshotArb, (snapshot) => {
       const windows = quotaWindowsFromSnapshot(snapshot);
       assert.ok(Array.isArray(windows));
@@ -349,7 +349,7 @@ test('property: quotaWindowsFromSnapshot never throws, and windows keep their pr
     resetsAt: slot.resetsAt > 1e11 ? slot.resetsAt : slot.resetsAt * 1000,
   });
 
-  fc.assert(
+  await fc.assert(
     fc.property(slotArb, slotArb, (primary, secondary) => {
       const toRaw = (slot: {
         usedPercent: number;
@@ -369,7 +369,7 @@ test('property: quotaWindowsFromSnapshot never throws, and windows keep their pr
   );
 });
 
-test('property: threadOf round-trips a non-empty string threadId and nothing else', () => {
+test('property: threadOf round-trips a non-empty string threadId and nothing else', async () => {
   const paramsArb: fc.Arbitrary<unknown> = fc.oneof(
     fc.record({
       threadId: fc.oneof(fc.option(idArb, { nil: undefined }), scalarArb, fc.constant('')),
@@ -378,7 +378,7 @@ test('property: threadOf round-trips a non-empty string threadId and nothing els
     fc.constant(undefined),
     fc.constant(null),
   );
-  fc.assert(
+  await fc.assert(
     fc.property(paramsArb, (params) => {
       const threadId = isRec(params) ? params['threadId'] : undefined;
       assert.equal(threadOf(params), nonEmptyString(threadId));
@@ -387,8 +387,8 @@ test('property: threadOf round-trips a non-empty string threadId and nothing els
   );
 });
 
-test('property: eventsFromNotification never throws and only emits protocol event types', () => {
-  fc.assert(
+test('property: eventsFromNotification never throws and only emits protocol event types', async () => {
+  await fc.assert(
     fc.property(methodArb, paramsArb, (method, params) => {
       const events = eventsFromNotification(method, params);
       assert.ok(Array.isArray(events));
@@ -401,7 +401,7 @@ test('property: eventsFromNotification never throws and only emits protocol even
   );
 });
 
-test('property: delta notifications round-trip their text', () => {
+test('property: delta notifications round-trip their text', async () => {
   const cases = [
     ['item/agentMessage/delta', 'text.delta'],
     ['item/reasoning/textDelta', 'thinking.delta'],
@@ -414,7 +414,7 @@ test('property: delta notifications round-trip their text', () => {
     fc.constant(null),
     fc.array(fc.string({ maxLength: 4 }), { maxLength: 3 }),
   );
-  fc.assert(
+  await fc.assert(
     fc.property(fc.constantFrom(...cases), deltaArb, ([method, expectedType], delta) => {
       const expectedText = typeof delta === 'string' ? delta : '';
       assert.deepEqual(eventsFromNotification(method, { delta }), [
@@ -425,7 +425,7 @@ test('property: delta notifications round-trip their text', () => {
   );
 });
 
-test('property: turn/completed maps the turn status to its stop reason', () => {
+test('property: turn/completed maps the turn status to its stop reason', async () => {
   const statusArb = fc.oneof(
     fc.constantFrom('completed', 'interrupted', 'failed', 'in_progress', ''),
     textArb,
@@ -440,7 +440,7 @@ test('property: turn/completed maps the turn status to its stop reason', () => {
     fc.record({}),
     garbageArb,
   );
-  fc.assert(
+  await fc.assert(
     fc.property(paramsArb, (params) => {
       const turn = isRec(params) && isRec(params['turn']) ? params['turn'] : undefined;
       const status = turn?.['status'];
@@ -454,7 +454,7 @@ test('property: turn/completed maps the turn status to its stop reason', () => {
   );
 });
 
-test('property: unknown and handlerless-silent notifications emit nothing', () => {
+test('property: unknown and handlerless-silent notifications emit nothing', async () => {
   assert.ok(
     SILENT_EMITS_NOTHING.every((method) => SILENT_NOTIFICATIONS.has(method)),
     'the handlerless list is a subset of the silent set',
@@ -464,7 +464,7 @@ test('property: unknown and handlerless-silent notifications emit nothing', () =
     fc.string({ maxLength: 8 }).map((s) => `unknown/${s}`),
     fc.constant(''),
   );
-  fc.assert(
+  await fc.assert(
     fc.property(methodArb2, paramsArb, (method, params) => {
       assert.deepEqual(eventsFromNotification(method, params), []);
     }),
@@ -472,8 +472,8 @@ test('property: unknown and handlerless-silent notifications emit nothing', () =
   );
 });
 
-test('property: commandExecution items open as shell calls and close with their exit status', () => {
-  fc.assert(
+test('property: commandExecution items open as shell calls and close with their exit status', async () => {
+  await fc.assert(
     fc.property(fc.string({ maxLength: 8 }), commandArb, (id, command) => {
       const joined =
         typeof command === 'string'
@@ -502,7 +502,7 @@ test('property: commandExecution items open as shell calls and close with their 
     fcParams,
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.string({ maxLength: 8 }),
       fc.oneof(fc.constantFrom('completed', 'failed', 'declined', 'inProgress'), textArb),
@@ -538,7 +538,7 @@ test('property: commandExecution items open as shell calls and close with their 
   );
 });
 
-test('property: token usage carries only present fields, with this-request context tokens', () => {
+test('property: token usage carries only present fields, with this-request context tokens', async () => {
   const lastArb = fc.record({
     inputTokens: fc.option(fc.nat({ max: 100_000 }), { nil: undefined }),
     outputTokens: fc.option(fc.nat({ max: 100_000 }), { nil: undefined }),
@@ -546,7 +546,7 @@ test('property: token usage carries only present fields, with this-request conte
     reasoningOutputTokens: fc.option(fc.nat({ max: 100_000 }), { nil: undefined }),
     totalTokens: fc.option(fc.nat({ max: 100_000 }), { nil: undefined }),
   });
-  fc.assert(
+  await fc.assert(
     fc.property(
       lastArb,
       fc.option(fc.nat({ max: 100_000 }), { nil: undefined }),
@@ -580,7 +580,7 @@ test('property: token usage carries only present fields, with this-request conte
   );
 });
 
-test('property: mcpStatusesFromListResponse never throws, drops nameless rows, and redacts targets', () => {
+test('property: mcpStatusesFromListResponse never throws, drops nameless rows, and redacts targets', async () => {
   const originArb = fc.oneof(
     fc.constantFrom(
       'https://example.com/mcp',
@@ -627,7 +627,7 @@ test('property: mcpStatusesFromListResponse never throws, drops nameless rows, a
     fc.record({ other: fc.constant(1) }),
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(responseArb, (response) => {
       const out = mcpStatusesFromListResponse(response);
       assert.ok(Array.isArray(out));
@@ -671,7 +671,7 @@ test('property: mcpStatusesFromListResponse never throws, drops nameless rows, a
   );
 });
 
-test('property: applyMcpStartupUpdate never throws and preserves identity fields', () => {
+test('property: applyMcpStartupUpdate never throws and preserves identity fields', async () => {
   const entryArb = fc.record({
     name: idArb,
     status: fc.constantFrom(...MCP_STATES),
@@ -713,7 +713,7 @@ test('property: applyMcpStartupUpdate never throws and preserves identity fields
     }),
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(currentArb, paramsArb, (current, params) => {
       const result = applyMcpStartupUpdate(current, params);
       const name = isRec(params) ? nonEmptyString(params['name']) : undefined;
@@ -746,8 +746,8 @@ test('property: applyMcpStartupUpdate never throws and preserves identity fields
   );
 });
 
-test('property: parseCodexMcpListJson never throws, invalid JSON yields [], rows keep their shape', () => {
-  fc.assert(
+test('property: parseCodexMcpListJson never throws, invalid JSON yields [], rows keep their shape', async () => {
+  await fc.assert(
     fc.property(
       fc.oneof(
         fc.string({ maxLength: 20 }),
@@ -812,7 +812,7 @@ test('property: parseCodexMcpListJson never throws, invalid JSON yields [], rows
     args: argsArb,
   });
 
-  fc.assert(
+  await fc.assert(
     fc.property(fc.array(rowArb, { maxLength: 4 }), (rows) => {
       const out = parseCodexMcpListJson(JSON.stringify(rows));
       const validRows = rows.filter((row) => nonEmptyString(row.name) !== undefined);
@@ -842,7 +842,7 @@ test('property: parseCodexMcpListJson never throws, invalid JSON yields [], rows
   );
 });
 
-test('property: parseCodexLoginStatus never throws and authenticated results are consistent', () => {
+test('property: parseCodexLoginStatus never throws and authenticated results are consistent', async () => {
   const resultArb = fc.record({
     stdout: fc.oneof(
       fc.constantFrom(
@@ -861,7 +861,7 @@ test('property: parseCodexLoginStatus never throws and authenticated results are
     exitCode: fc.integer({ min: -1, max: 3 }),
   });
 
-  fc.assert(
+  await fc.assert(
     fc.property(resultArb, (result) => {
       const auth = parseCodexLoginStatus(result);
       const combined = `${result.stdout}\n${result.stderr}`.trim();

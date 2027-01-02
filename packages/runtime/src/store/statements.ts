@@ -58,9 +58,7 @@ const LEGACY_STATEMENTS = {
 } as const satisfies Partial<Record<Key, string>>;
 
 type StatementName =
-  | (typeof WRITE_STATEMENTS)[number]
-  | keyof typeof READ_STATEMENTS
-  | keyof typeof LEGACY_STATEMENTS;
+  (typeof WRITE_STATEMENTS)[number] | keyof typeof READ_STATEMENTS | keyof typeof LEGACY_STATEMENTS;
 
 export type StoreStatements = Record<StatementName, SqlStatement | null>;
 

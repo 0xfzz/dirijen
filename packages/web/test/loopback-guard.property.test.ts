@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { Hono } from 'hono';
 import { createDisabledAuthService } from '../src/server/auth.ts';
 import { HttpError } from '../src/server/http.ts';

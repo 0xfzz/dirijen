@@ -12,11 +12,7 @@ import { pathInsideRoot } from './workspace-git-paths.ts';
 export const DEFAULT_CONTAINED_FILE_MAX_BYTES = 100 * 1024 * 1024;
 
 export type CopyRefusal =
-  | 'unsafe_path'
-  | 'source_escapes'
-  | 'not_a_file'
-  | 'too_large'
-  | 'destination_escapes';
+  'unsafe_path' | 'source_escapes' | 'not_a_file' | 'too_large' | 'destination_escapes';
 
 export type CopyOutcome =
   | { readonly status: 'copied'; readonly digest: string }

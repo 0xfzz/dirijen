@@ -3,7 +3,7 @@ import { access, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { startServer } from '../server.ts';
 import { createLocalCodeTrust, digestPackage, UntrustedCodeError } from '../src/server/code-trust.ts';
 import { resolveCliStartOptions } from '../src/server/server-cli.ts';

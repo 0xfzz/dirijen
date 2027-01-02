@@ -56,6 +56,8 @@
  * or plugin runs, generation > 2, token reissue after both tokens are spent,
  * and exact error payload/nextStep text.
  */
+import { TLA } from 'tla';
+
 type Mode = 'init' | 'auth' | 'wait' | 'plugin';
 type SessionId = 's1' | 's2';
 type Token = 'none' | 't1' | 't2';
@@ -399,29 +401,30 @@ export const authOutcomeMatchesToken = () => {
   return expected !== 'none' && lastAuthToken === expected;
 };
 
-/** @always */
-export const deniedAuthLeavesStateUnchanged = (before: {
-  tokenS1: Token;
-  tokenS2: Token;
-  issueCount: 0 | 1 | 2;
-  deleted: 'none' | SessionId;
-  effectSession: SessionId | 'none';
-  effectActor: Actor | 'none';
-  privilegedExecutor: SessionId | 'none';
-}) => {
-  if (lastAuth !== 'unauthorised' && lastAuth !== 'forbidden' && lastAuth !== 'override_rejected') {
-    return true;
-  }
-  return (
-    before.tokenS1 === tokenS1 &&
-    before.tokenS2 === tokenS2 &&
-    before.issueCount === issueCount &&
-    before.deleted === deleted &&
-    before.effectSession === effectSession &&
-    before.effectActor === effectActor &&
-    before.privilegedExecutor === privilegedExecutor
-  );
-};
+export const deniedAuthLeavesStateUnchanged = TLA.always(
+  (before: {
+    tokenS1: Token;
+    tokenS2: Token;
+    issueCount: 0 | 1 | 2;
+    deleted: 'none' | SessionId;
+    effectSession: SessionId | 'none';
+    effectActor: Actor | 'none';
+    privilegedExecutor: SessionId | 'none';
+  }) => {
+    if (lastAuth !== 'unauthorised' && lastAuth !== 'forbidden' && lastAuth !== 'override_rejected') {
+      return true;
+    }
+    return (
+      before.tokenS1 === tokenS1 &&
+      before.tokenS2 === tokenS2 &&
+      before.issueCount === issueCount &&
+      before.deleted === deleted &&
+      before.effectSession === effectSession &&
+      before.effectActor === effectActor &&
+      before.privilegedExecutor === privilegedExecutor
+    );
+  },
+);
 
 export const waiterStateConsistent = () => {
   if (waiterState === 'idle') return waiterSession === 'none' && waiterReleases === 0;
@@ -436,8 +439,7 @@ export const waiterReleasesAtMostOnce = () => {
   return waiterReleases === 0;
 };
 
-/** @always */
-export const finishedWaitStaysFinished = (before: { waiterState: WaiterState }) => {
+export const finishedWaitStaysFinished = TLA.always((before: { waiterState: WaiterState }) => {
   if (
     before.waiterState === 'resolved' ||
     before.waiterState === 'timed_out' ||
@@ -446,7 +448,7 @@ export const finishedWaitStaysFinished = (before: { waiterState: WaiterState }) 
     return waiterState === before.waiterState;
   }
   return true;
-};
+});
 
 export const waitingSessionNotDeleted = () =>
   waiterState !== 'waiting' || waiterSession === 'none' || deleted !== waiterSession;
@@ -474,69 +476,72 @@ export const pluginGenerationInvariant = () => {
   return pluginGen > 0 && pluginRunGen <= pluginGen;
 };
 
-/** @always */
-export const rejectedPluginExecuteLeavesStateUnchanged = (before: {
-  pluginStatus: PluginStatus;
-  pluginGen: Generation;
-  pluginRunState: RunState;
-  pluginRunGen: Generation;
-  pluginReleases: ReleaseCount;
-  pluginQueue: 0 | 1 | 2;
-}) => {
-  if (pluginOutcome !== 'rejected') return true;
-  return (
-    before.pluginStatus === pluginStatus &&
-    before.pluginGen === pluginGen &&
-    before.pluginRunState === pluginRunState &&
-    before.pluginRunGen === pluginRunGen &&
-    before.pluginReleases === pluginReleases &&
-    before.pluginQueue === pluginQueue
-  );
-};
+export const rejectedPluginExecuteLeavesStateUnchanged = TLA.always(
+  (before: {
+    pluginStatus: PluginStatus;
+    pluginGen: Generation;
+    pluginRunState: RunState;
+    pluginRunGen: Generation;
+    pluginReleases: ReleaseCount;
+    pluginQueue: 0 | 1 | 2;
+  }) => {
+    if (pluginOutcome !== 'rejected') return true;
+    return (
+      before.pluginStatus === pluginStatus &&
+      before.pluginGen === pluginGen &&
+      before.pluginRunState === pluginRunState &&
+      before.pluginRunGen === pluginRunGen &&
+      before.pluginReleases === pluginReleases &&
+      before.pluginQueue === pluginQueue
+    );
+  },
+);
 
-/** @always */
-export const queuedPluginExecuteOnlyGrowsQueue = (before: {
-  pluginStatus: PluginStatus;
-  pluginRunState: RunState;
-  pluginReleases: ReleaseCount;
-  pluginQueue: 0 | 1 | 2;
-}) => {
-  if (pluginOutcome !== 'queued') return true;
-  return (
-    pluginQueue === before.pluginQueue + 1 &&
-    pluginQueue <= 2 &&
-    pluginStatus === before.pluginStatus &&
-    pluginRunState === before.pluginRunState &&
-    pluginReleases === before.pluginReleases
-  );
-};
+export const queuedPluginExecuteOnlyGrowsQueue = TLA.always(
+  (before: {
+    pluginStatus: PluginStatus;
+    pluginRunState: RunState;
+    pluginReleases: ReleaseCount;
+    pluginQueue: 0 | 1 | 2;
+  }) => {
+    if (pluginOutcome !== 'queued') return true;
+    return (
+      pluginQueue === before.pluginQueue + 1 &&
+      pluginQueue <= 2 &&
+      pluginStatus === before.pluginStatus &&
+      pluginRunState === before.pluginRunState &&
+      pluginReleases === before.pluginReleases
+    );
+  },
+);
 
-/** @always */
-export const deleteSessionPrunesOnlyTargetKvAndRevokesToken = (before: {
-  deleted: 'none' | SessionId;
-  tokenS1: Token;
-  tokenS2: Token;
-  kvGlobal: boolean;
-  kvS1: boolean;
-  kvS2: boolean;
-  waiterState: WaiterState;
-  waiterSession: SessionId | 'none';
-  waiterReleases: ReleaseCount;
-}) => {
-  if (before.deleted !== 'none' || deleted === 'none') return true;
-  if (kvGlobal !== before.kvGlobal) return false;
-  if (deleted === 's1') {
-    if (kvS1 || kvS2 !== before.kvS2 || tokenS1 !== 'none' || tokenS2 !== before.tokenS2) {
+export const deleteSessionPrunesOnlyTargetKvAndRevokesToken = TLA.always(
+  (before: {
+    deleted: 'none' | SessionId;
+    tokenS1: Token;
+    tokenS2: Token;
+    kvGlobal: boolean;
+    kvS1: boolean;
+    kvS2: boolean;
+    waiterState: WaiterState;
+    waiterSession: SessionId | 'none';
+    waiterReleases: ReleaseCount;
+  }) => {
+    if (before.deleted !== 'none' || deleted === 'none') return true;
+    if (kvGlobal !== before.kvGlobal) return false;
+    if (deleted === 's1') {
+      if (kvS1 || kvS2 !== before.kvS2 || tokenS1 !== 'none' || tokenS2 !== before.tokenS2) {
+        return false;
+      }
+    } else if (kvS2 || kvS1 !== before.kvS1 || tokenS2 !== 'none' || tokenS1 !== before.tokenS1) {
       return false;
     }
-  } else if (kvS2 || kvS1 !== before.kvS1 || tokenS2 !== 'none' || tokenS1 !== before.tokenS1) {
-    return false;
-  }
-  return (
-    waiterState === before.waiterState &&
-    waiterSession === before.waiterSession &&
-    waiterReleases === before.waiterReleases
-  );
-};
+    return (
+      waiterState === before.waiterState &&
+      waiterSession === before.waiterSession &&
+      waiterReleases === before.waiterReleases
+    );
+  },
+);
 
 export const stepsStayBounded = () => steps <= 7;

@@ -248,8 +248,7 @@ function extractMappedIpv4(hostname: string): string | null {
 }
 
 export type NavigationValidation =
-  | { readonly ok: true; readonly url: string }
-  | { readonly ok: false; readonly reason: string };
+  { readonly ok: true; readonly url: string } | { readonly ok: false; readonly reason: string };
 
 /** Validate a fully-formed target URL for navigation inside the virtual browser. */
 export function validateNavigationUrl(input: string): NavigationValidation {

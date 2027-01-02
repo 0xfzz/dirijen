@@ -13,11 +13,7 @@
  */
 type ChildStatus = 'created' | 'running' | 'completed' | 'failed' | 'interrupted' | 'unknown';
 type BackgroundCase =
-  | 'running_shell'
-  | 'explicit_exit'
-  | 'moved_text_only'
-  | 'non_execute'
-  | 'finished_failed_message';
+  'running_shell' | 'explicit_exit' | 'moved_text_only' | 'non_execute' | 'finished_failed_message';
 type ExportStatus = 'completed' | 'error' | 'pending' | 'missing';
 
 let childStatus: ChildStatus = 'created';

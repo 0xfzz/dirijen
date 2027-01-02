@@ -21,8 +21,8 @@ test('reads the window of each sized model', () => {
   );
 });
 
-test('property: any JSON yields only positive windows and never throws', () => {
-  fc.assert(
+test('property: any JSON yields only positive windows and never throws', async () => {
+  await fc.assert(
     fc.property(fc.jsonValue(), (raw) => {
       for (const size of parseClaudeCatalogWindows(raw).values()) assert.ok(size > 0);
     }),

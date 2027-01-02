@@ -24,6 +24,8 @@
  * Exclusions: SQL schema/transactions, real journal ordering, hook payload
  * details, metadata persistence, run listing filters.
  */
+import { TLA } from 'tla';
+
 type RunState = 'active' | 'completed' | 'failed' | 'cancelled';
 type Op = 'none' | 'toggle' | 'create' | 'create_again' | 'update' | 'close';
 type Target = 'completed' | 'failed' | 'cancelled';
@@ -121,47 +123,46 @@ export const missingRunErrors = () => {
 
 export const closeMatchesTarget = () => lastOp !== 'close' || !exists || runState === lastCloseTarget;
 
-/** @always */
-export const cancelCallbackFollowsPolicy = (before: { cancelCalls: 0 | 1 | 2 }) =>
-  lastOp !== 'close' ||
-  !exists ||
-  cancelCalls ===
-    before.cancelCalls +
-      ((lastCloseTarget === 'failed' || lastCloseTarget === 'cancelled') && lastCancelFlag ? 1 : 0);
+export const cancelCallbackFollowsPolicy = TLA.always(
+  (before: { cancelCalls: 0 | 1 | 2 }) =>
+    lastOp !== 'close' ||
+    !exists ||
+    cancelCalls ===
+      before.cancelCalls +
+        ((lastCloseTarget === 'failed' || lastCloseTarget === 'cancelled') && lastCancelFlag ? 1 : 0),
+);
 
-/** @always */
-export const successfulMutationJournals = (before: { exists: boolean; journalSeq: 0 | 1 | 2 | 3 | 4 }) => {
-  if (lastOp === 'toggle') return true;
-  if (lastOp === 'create') {
-    if (!lastCreateHadCwd || hookReject) return journalSeq === before.journalSeq;
-    if (before.exists) return journalSeq === before.journalSeq;
-    return journalSeq === before.journalSeq + 1;
-  }
-  if (lastOp === 'update' || lastOp === 'close') {
-    if (!before.exists) return journalSeq === before.journalSeq;
-    return journalSeq === before.journalSeq + 1;
-  }
-  return true;
-};
+export const successfulMutationJournals = TLA.always(
+  (before: { exists: boolean; journalSeq: 0 | 1 | 2 | 3 | 4 }) => {
+    if (lastOp === 'toggle') return true;
+    if (lastOp === 'create') {
+      if (!lastCreateHadCwd || hookReject) return journalSeq === before.journalSeq;
+      if (before.exists) return journalSeq === before.journalSeq;
+      return journalSeq === before.journalSeq + 1;
+    }
+    if (lastOp === 'update' || lastOp === 'close') {
+      if (!before.exists) return journalSeq === before.journalSeq;
+      return journalSeq === before.journalSeq + 1;
+    }
+    return true;
+  },
+);
 
-/** @always */
-export const invalidInputsNeverCreate = (before: { exists: boolean }) => {
+export const invalidInputsNeverCreate = TLA.always((before: { exists: boolean }) => {
   if (lastOp !== 'create' || lastCreateHadCwd) return true;
   return before.exists ? exists : !exists;
-};
+});
 
-/** @always */
-export const rejectedHookNeverCreates = (before: { exists: boolean }) => {
+export const rejectedHookNeverCreates = TLA.always((before: { exists: boolean }) => {
   if (lastOp !== 'create' || lastError !== 'unauthorised') return true;
   return before.exists ? exists : !exists;
-};
+});
 
-/** @always */
-export const createPropagatesDeadline = (before: { exists: boolean }) => {
+export const createPropagatesDeadline = TLA.always((before: { exists: boolean }) => {
   if (lastOp !== 'create') return true;
   if (lastError === 'invalid' || lastError === 'unauthorised') return true;
   if (before.exists) return true;
   return deadlineAt === requestedDeadline;
-};
+});
 
 export const journalBounded = () => journalSeq <= 4 && cancelCalls <= 2 && ops <= 4;

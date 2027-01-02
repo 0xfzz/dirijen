@@ -12,13 +12,7 @@ import { createPolicy, type PolicyAction, type PolicyMatch, type PolicyRule } fr
 
 type RuleKind = 'allow_all' | 'allow_git' | 'deny_rm' | 'allow_session' | 'allow_path';
 type IntentKind =
-  | 'plain_git'
-  | 'compound'
-  | 'compound_subshell'
-  | 'compound_brace'
-  | 'escape'
-  | 'session1'
-  | 'rm';
+  'plain_git' | 'compound' | 'compound_subshell' | 'compound_brace' | 'escape' | 'session1' | 'rm';
 type SessionTarget = 's1' | 's2';
 
 let rules: PolicyRule[] = [];

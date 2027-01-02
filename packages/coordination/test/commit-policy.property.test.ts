@@ -11,8 +11,8 @@ import { fcParams } from './setup-fc.ts';
 
 const anyText = fc.string({ unit: 'binary', maxLength: 200 });
 
-test('property: no participant name or id can add a second trailer line', () => {
-  fc.assert(
+test('property: no participant name or id can add a second trailer line', async () => {
+  await fc.assert(
     fc.property(anyText, anyText, (id, name) => {
       assert.match(
         coAuthorTrailer(id, `${name}\nSigned-off-by: someone <a@b>`),
@@ -29,9 +29,9 @@ const anyCase = (text: string) =>
     .map((upper) => [...text].map((char, i) => (upper[i] ? char.toUpperCase() : char)).join(''));
 const name = fc.stringMatching(/^[a-z]{1,6}$/);
 
-test('property: everything under a hooks directory is caught, in any letter case', () => {
+test('property: everything under a hooks directory is caught, in any letter case', async () => {
   const installed = new Set<string>();
-  fc.assert(
+  await fc.assert(
     fc.property(
       name.chain((dir) => fc.tuple(fc.constant(`.${dir}`), anyCase(`.${dir}`))),
       name,
@@ -57,8 +57,8 @@ test('hook manager files count only while a hook is installed to run them', () =
   assert.deepEqual(hookDefiningChanges(changed, { trackedDirs: [''], installed }), changed);
 });
 
-test('property: signing failures are told apart from hook failures', () => {
-  fc.assert(
+test('property: signing failures are told apart from hook failures', async () => {
+  await fc.assert(
     fc.property(fc.string(), fc.boolean(), (noise, hooksRan) => {
       assert.equal(
         classifyCommitFailure(`${noise}\nerror: gpg failed to sign the data`, hooksRan),

@@ -16,6 +16,8 @@
  * `activeTurn` id and attention (app-server-session.tla.ts), close before exit,
  * RPC exit codes/message text.
  */
+import { TLA } from 'tla';
+
 type QueueState = 'open' | 'idle_failed' | 'fatal_error_pending' | 'turn_completed_pending' | 'exited_empty';
 type NextResult = 'none' | 'fatal_error' | 'turn_completed' | 'queue_error';
 
@@ -90,41 +92,42 @@ export const queueErrorOnlyAfterBufferedEventsDrain = () => {
 
 export const nextCallOnlyHappensAfterExit = () => lastNextResult === 'none' || exited;
 
-/** @always */
-export const exitStepRules = (before: {
-  turnActive: boolean;
-  exited: boolean;
-  exitHadActiveTurn: boolean;
-  queueFailed: boolean;
-  queueState: QueueState;
-  lastNextResult: NextResult;
-}) => {
-  if (!before.exited && exited) {
-    if (queueFailed !== true || exitHadActiveTurn !== before.turnActive) return false;
-    if (before.turnActive) return queueState === 'fatal_error_pending';
-    return queueState === 'idle_failed';
-  }
-  if (!before.exited) {
-    return queueState === 'open' && lastNextResult === 'none';
-  }
-  if (before.turnActive !== turnActive && before.queueState === queueState) {
-    return lastNextResult === before.lastNextResult;
-  }
-  if (before.queueState === 'fatal_error_pending') {
-    if (queueState === 'fatal_error_pending') return lastNextResult === before.lastNextResult;
-    if (queueState === 'turn_completed_pending') return lastNextResult === 'fatal_error';
-    return false;
-  }
-  if (before.queueState === 'turn_completed_pending') {
-    if (queueState === 'turn_completed_pending') return lastNextResult === before.lastNextResult;
-    if (queueState === 'exited_empty') return lastNextResult === 'turn_completed';
-    return false;
-  }
-  if (before.queueState === 'idle_failed') {
-    return queueState === 'idle_failed' && (lastNextResult === 'none' || lastNextResult === 'queue_error');
-  }
-  return (
-    queueState === 'exited_empty' &&
-    (lastNextResult === before.lastNextResult || lastNextResult === 'queue_error')
-  );
-};
+export const exitStepRules = TLA.always(
+  (before: {
+    turnActive: boolean;
+    exited: boolean;
+    exitHadActiveTurn: boolean;
+    queueFailed: boolean;
+    queueState: QueueState;
+    lastNextResult: NextResult;
+  }) => {
+    if (!before.exited && exited) {
+      if (queueFailed !== true || exitHadActiveTurn !== before.turnActive) return false;
+      if (before.turnActive) return queueState === 'fatal_error_pending';
+      return queueState === 'idle_failed';
+    }
+    if (!before.exited) {
+      return queueState === 'open' && lastNextResult === 'none';
+    }
+    if (before.turnActive !== turnActive && before.queueState === queueState) {
+      return lastNextResult === before.lastNextResult;
+    }
+    if (before.queueState === 'fatal_error_pending') {
+      if (queueState === 'fatal_error_pending') return lastNextResult === before.lastNextResult;
+      if (queueState === 'turn_completed_pending') return lastNextResult === 'fatal_error';
+      return false;
+    }
+    if (before.queueState === 'turn_completed_pending') {
+      if (queueState === 'turn_completed_pending') return lastNextResult === before.lastNextResult;
+      if (queueState === 'exited_empty') return lastNextResult === 'turn_completed';
+      return false;
+    }
+    if (before.queueState === 'idle_failed') {
+      return queueState === 'idle_failed' && (lastNextResult === 'none' || lastNextResult === 'queue_error');
+    }
+    return (
+      queueState === 'exited_empty' &&
+      (lastNextResult === before.lastNextResult || lastNextResult === 'queue_error')
+    );
+  },
+);

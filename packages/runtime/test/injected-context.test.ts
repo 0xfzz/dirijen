@@ -1,7 +1,7 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 import { nodeFileSystem } from '@dirijen/platform/fs';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { capabilityInstructions } from '../src/recall/context.ts';
 import { stripInjectedContext } from '../src/sessions/session/injected-context.ts';
 import { createSkillAssetLoader } from '../src/skills/assets.ts';
@@ -35,7 +35,7 @@ test('blocks that are turns of their own, or are not closed, stay', async () => 
 
 test('property: prose survives stripping, which is idempotent', async () => {
   const prefix = await injected();
-  fc.assert(
+  await fc.assert(
     fc.property(fc.string(), (text) => {
       const once = stripInjectedContext(text);
       assert.equal(stripInjectedContext(once), once);

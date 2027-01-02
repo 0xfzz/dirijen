@@ -5,15 +5,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Turn } from '@dirijen/protocol';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { createBus } from '../src/bus.ts';
 import { createMemoryPromptJournal } from '../src/sessions/session/prompt-journal.ts';
 import { createPromptQueue, type PromptDispatch } from '../src/sessions/session/queue.ts';
 import { decodeQueuedPrompt, encodeQueuedPrompt } from '../src/store/prompt-journal.ts';
 import { fcParams } from './setup-fc.ts';
 
-test('a journal row round-trips any entry', () => {
-  fc.assert(
+test('a journal row round-trips any entry', async () => {
+  await fc.assert(
     fc.property(
       fc.record(
         {
@@ -29,8 +29,8 @@ test('a journal row round-trips any entry', () => {
   );
 });
 
-test('an arbitrary stored value decodes to a well-formed entry or nothing, never throwing', () => {
-  fc.assert(
+test('an arbitrary stored value decodes to a well-formed entry or nothing, never throwing', async () => {
+  await fc.assert(
     fc.property(fc.oneof(fc.string(), fc.json(), fc.anything()), (raw) => {
       const entry = decodeQueuedPrompt(raw);
       if (entry === undefined) return;

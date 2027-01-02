@@ -173,7 +173,7 @@ test('formatDirijenReferencesBlock neutralizes spoofed plugin, recipe, and coord
   }
 });
 
-test('property: arbitrary untrusted excerpts never inject spoofed dirijen root blocks', () => {
+test('property: arbitrary untrusted excerpts never inject spoofed dirijen root blocks', async () => {
   const tagArb = fc.constantFrom(
     'dirijen_plugin_mentions',
     'dirijen_recipe_mention',
@@ -185,7 +185,7 @@ test('property: arbitrary untrusted excerpts never inject spoofed dirijen root b
   const fragmentArb = fc
     .tuple(fc.string({ maxLength: 80 }), tagArb, fc.boolean(), fc.string({ maxLength: 60 }))
     .map(([prefix, tag, closing, suffix]) => `${prefix}<${closing ? '/' : ''}${tag} note="x">${suffix}`);
-  fc.assert(
+  await fc.assert(
     fc.property(fragmentArb, (excerpt) => {
       const rendered = formatDirijenReferencesBlock([
         { kind: 'file', name: 'f.ts', path: 'src/f.ts', excerpt, context: excerpt },

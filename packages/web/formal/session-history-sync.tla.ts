@@ -32,7 +32,7 @@
  * at most 2 load generations and one superseded (stale) generation; at most
  * 2 buffered items. No constraints or symmetry reductions.
  * Properties: `folderSeqsStrictlyIncrease`, `watermarkCoversFolder`,
- * `loadingConsistency`, `staleGenerationIsOlder`, and `@always`
+ * `loadingConsistency`, `staleGenerationIsOlder`, and `TLA.always`
  * `staleLoadResponseIgnored`, `resolveLoadAppliesSnapshotAndReplays` (exact
  * oracle over `assembleSnapshotMessages` + `createFolder.applyBatch`, no loss
  * or duplicate), `lagReloadStartsOneGeneration`, `receiveLiveAppliesAboveWatermark`,
@@ -46,6 +46,7 @@
  */
 
 import type { Message } from '@dirijen/web-sdk';
+import { TLA } from 'tla';
 import { assembleSnapshotMessages } from '../src/client/thread/history-window.ts';
 
 type ItemSeq = 4 | 5 | 6;
@@ -273,24 +274,25 @@ export const loadingConsistency = () => {
 export const staleGenerationIsOlder = () =>
   staleLoadGen === 0 || (staleLoadGen < loadGen && staleLoadGen !== pendingLoadGen);
 
-/** @always */
-export const staleLoadResponseIgnored = (before: {
-  folderSeqs: FolderSeq[];
-  watermark: 0 | 1 | 2 | 3 | 4 | 5 | 6;
-  coreTruncated: boolean;
-  loading: boolean;
-  pendingLoadGen: 0 | 1 | 2;
-  lastSnapshotKind: SnapshotKind | 'none';
-}) => {
-  if (lastAction !== 'resolve_stale') return true;
-  if (!sameFolder(before.folderSeqs, folderSeqs)) return false;
-  if (before.watermark !== watermark) return false;
-  if (before.coreTruncated !== coreTruncated) return false;
-  if (before.loading !== loading) return false;
-  if (before.pendingLoadGen !== pendingLoadGen) return false;
-  if (before.lastSnapshotKind !== lastSnapshotKind) return false;
-  return staleLoadGen === 0;
-};
+export const staleLoadResponseIgnored = TLA.always(
+  (before: {
+    folderSeqs: FolderSeq[];
+    watermark: 0 | 1 | 2 | 3 | 4 | 5 | 6;
+    coreTruncated: boolean;
+    loading: boolean;
+    pendingLoadGen: 0 | 1 | 2;
+    lastSnapshotKind: SnapshotKind | 'none';
+  }) => {
+    if (lastAction !== 'resolve_stale') return true;
+    if (!sameFolder(before.folderSeqs, folderSeqs)) return false;
+    if (before.watermark !== watermark) return false;
+    if (before.coreTruncated !== coreTruncated) return false;
+    if (before.loading !== loading) return false;
+    if (before.pendingLoadGen !== pendingLoadGen) return false;
+    if (before.lastSnapshotKind !== lastSnapshotKind) return false;
+    return staleLoadGen === 0;
+  },
+);
 
 const maxSeqOf = (seqs: readonly FolderSeq[]): number => {
   let max = 0;
@@ -318,135 +320,131 @@ const expectedResolve = (
   return { seqs, watermark: wm };
 };
 
-/** @always */
-export const resolveLoadAppliesSnapshotAndReplays = (before: {
-  folderSeqs: FolderSeq[];
-  buffered: BufferedItem[];
-}) => {
-  if (lastAction !== 'resolve_load') return true;
-  const kind = lastSnapshotKind;
-  if (kind === 'none') return false;
-  const expected = expectedResolve(kind, before.folderSeqs, before.buffered);
-  if (!sameFolder(folderSeqs, expected.seqs)) return false;
-  if (watermark !== expected.watermark) return false;
-  if (coreTruncated !== truncatedFor(kind)) return false;
-  if (loading || pendingLoadGen !== 0 || buffered.length !== 0) return false;
-  if (!cacheExists || cacheDirty || cacheStale) return false;
-  return true;
-};
-
-/** @always */
-export const lagReloadStartsOneGeneration = (before: {
-  loadGen: 0 | 1 | 2;
-  pendingLoadGen: 0 | 1 | 2;
-  staleLoadGen: 0 | 1 | 2;
-  folderSeqs: FolderSeq[];
-  watermark: 0 | 1 | 2 | 3 | 4 | 5 | 6;
-  coreTruncated: boolean;
-}) => {
-  if (lastAction !== 'receive_lagged') return true;
-  if (loadGen !== before.loadGen + 1) return false;
-  if (pendingLoadGen !== loadGen) return false;
-  if (!loading) return false;
-  if (buffered.length !== 0) return false;
-  const expectedStale = before.pendingLoadGen !== 0 ? before.pendingLoadGen : before.staleLoadGen;
-  if (staleLoadGen !== expectedStale) return false;
-  if (!sameFolder(before.folderSeqs, folderSeqs)) return false;
-  if (before.watermark !== watermark) return false;
-  if (before.coreTruncated !== coreTruncated) return false;
-  if (cacheExists) return false;
-  return true;
-};
-
-/** @always */
-export const receiveLiveAppliesAboveWatermark = (before: {
-  folderSeqs: FolderSeq[];
-  watermark: 0 | 1 | 2 | 3 | 4 | 5 | 6;
-}) => {
-  if (lastAction !== 'receive_live') return true;
-  if (folderSeqs.length !== before.folderSeqs.length + 1) return false;
-  if (watermark <= before.watermark) return false;
-  return folderSeqs[folderSeqs.length - 1] === watermark;
-};
-
-/** @always */
-export const bufferedWhileLoading = (before: {
-  buffered: BufferedItem[];
-  folderSeqs: FolderSeq[];
-  watermark: 0 | 1 | 2 | 3 | 4 | 5 | 6;
-}) => {
-  if (lastAction !== 'receive_buffered') return true;
-  if (buffered.length !== before.buffered.length + 1) return false;
-  if (!sameFolder(before.folderSeqs, folderSeqs)) return false;
-  if (before.watermark !== watermark) return false;
-  return loading;
-};
-
-/** @always */
-export const activateServesOnlyCleanCache = (before: {
-  cacheActive: boolean;
-  cacheExists: boolean;
-  cacheDirty: boolean;
-  cacheStale: boolean;
-  loadGen: 0 | 1 | 2;
-  folderSeqs: FolderSeq[];
-  watermark: 0 | 1 | 2 | 3 | 4 | 5 | 6;
-  loading: boolean;
-}) => {
-  if (lastAction === 'activate_cache') {
-    if (before.cacheActive) return false;
-    if (!before.cacheExists || before.cacheDirty || before.cacheStale) return false;
-    if (!cacheActive || loading !== before.loading) return false;
-    if (loadGen !== before.loadGen) return false;
-    if (!sameFolder(before.folderSeqs, folderSeqs)) return false;
-    if (before.watermark !== watermark) return false;
+export const resolveLoadAppliesSnapshotAndReplays = TLA.always(
+  (before: { folderSeqs: FolderSeq[]; buffered: BufferedItem[] }) => {
+    if (lastAction !== 'resolve_load') return true;
+    const kind = lastSnapshotKind;
+    if (kind === 'none') return false;
+    const expected = expectedResolve(kind, before.folderSeqs, before.buffered);
+    if (!sameFolder(folderSeqs, expected.seqs)) return false;
+    if (watermark !== expected.watermark) return false;
+    if (coreTruncated !== truncatedFor(kind)) return false;
+    if (loading || pendingLoadGen !== 0 || buffered.length !== 0) return false;
+    if (!cacheExists || cacheDirty || cacheStale) return false;
     return true;
-  }
-  if (lastAction === 'activate_reload') {
-    if (before.cacheActive) return false;
-    if (before.cacheExists && !before.cacheDirty && !before.cacheStale) return false;
-    if (!cacheActive || !loading) return false;
+  },
+);
+
+export const lagReloadStartsOneGeneration = TLA.always(
+  (before: {
+    loadGen: 0 | 1 | 2;
+    pendingLoadGen: 0 | 1 | 2;
+    staleLoadGen: 0 | 1 | 2;
+    folderSeqs: FolderSeq[];
+    watermark: 0 | 1 | 2 | 3 | 4 | 5 | 6;
+    coreTruncated: boolean;
+  }) => {
+    if (lastAction !== 'receive_lagged') return true;
     if (loadGen !== before.loadGen + 1) return false;
     if (pendingLoadGen !== loadGen) return false;
+    if (!loading) return false;
+    if (buffered.length !== 0) return false;
+    const expectedStale = before.pendingLoadGen !== 0 ? before.pendingLoadGen : before.staleLoadGen;
+    if (staleLoadGen !== expectedStale) return false;
     if (!sameFolder(before.folderSeqs, folderSeqs)) return false;
     if (before.watermark !== watermark) return false;
+    if (before.coreTruncated !== coreTruncated) return false;
+    if (cacheExists) return false;
     return true;
-  }
-  return true;
-};
+  },
+);
 
-/** @always */
-export const hubLagDirtiesCache = (before: {
-  cacheExists: boolean;
-  cacheDirty: boolean;
-  folderSeqs: FolderSeq[];
-  watermark: 0 | 1 | 2 | 3 | 4 | 5 | 6;
-}) => {
-  if (lastAction !== 'hub_lagged') return true;
-  if (!before.cacheExists || before.cacheDirty) return false;
-  if (!cacheExists || !cacheDirty) return false;
-  if (!sameFolder(before.folderSeqs, folderSeqs)) return false;
-  return before.watermark === watermark;
-};
+export const receiveLiveAppliesAboveWatermark = TLA.always(
+  (before: { folderSeqs: FolderSeq[]; watermark: 0 | 1 | 2 | 3 | 4 | 5 | 6 }) => {
+    if (lastAction !== 'receive_live') return true;
+    if (folderSeqs.length !== before.folderSeqs.length + 1) return false;
+    if (watermark <= before.watermark) return false;
+    return folderSeqs[folderSeqs.length - 1] === watermark;
+  },
+);
 
-/** @always */
-export const hubInactiveItemMarksStale = (before: {
-  cacheActive: boolean;
-  cacheExists: boolean;
-  cacheDirty: boolean;
-  cacheStale: boolean;
-  folderSeqs: FolderSeq[];
-  watermark: 0 | 1 | 2 | 3 | 4 | 5 | 6;
-}) => {
-  if (lastAction !== 'hub_item') return true;
-  if (before.cacheActive || !before.cacheExists || before.cacheDirty || before.cacheStale) return false;
-  if (!cacheStale || cacheDirty || cacheActive) return false;
-  if (!sameFolder(before.folderSeqs, folderSeqs)) return false;
-  return before.watermark === watermark;
-};
+export const bufferedWhileLoading = TLA.always(
+  (before: { buffered: BufferedItem[]; folderSeqs: FolderSeq[]; watermark: 0 | 1 | 2 | 3 | 4 | 5 | 6 }) => {
+    if (lastAction !== 'receive_buffered') return true;
+    if (buffered.length !== before.buffered.length + 1) return false;
+    if (!sameFolder(before.folderSeqs, folderSeqs)) return false;
+    if (before.watermark !== watermark) return false;
+    return loading;
+  },
+);
 
-/** @always */
-export const truncatedReloadKeepsLocalPrefix = (before: { folderSeqs: FolderSeq[] }) => {
+export const activateServesOnlyCleanCache = TLA.always(
+  (before: {
+    cacheActive: boolean;
+    cacheExists: boolean;
+    cacheDirty: boolean;
+    cacheStale: boolean;
+    loadGen: 0 | 1 | 2;
+    folderSeqs: FolderSeq[];
+    watermark: 0 | 1 | 2 | 3 | 4 | 5 | 6;
+    loading: boolean;
+  }) => {
+    if (lastAction === 'activate_cache') {
+      if (before.cacheActive) return false;
+      if (!before.cacheExists || before.cacheDirty || before.cacheStale) return false;
+      if (!cacheActive || loading !== before.loading) return false;
+      if (loadGen !== before.loadGen) return false;
+      if (!sameFolder(before.folderSeqs, folderSeqs)) return false;
+      if (before.watermark !== watermark) return false;
+      return true;
+    }
+    if (lastAction === 'activate_reload') {
+      if (before.cacheActive) return false;
+      if (before.cacheExists && !before.cacheDirty && !before.cacheStale) return false;
+      if (!cacheActive || !loading) return false;
+      if (loadGen !== before.loadGen + 1) return false;
+      if (pendingLoadGen !== loadGen) return false;
+      if (!sameFolder(before.folderSeqs, folderSeqs)) return false;
+      if (before.watermark !== watermark) return false;
+      return true;
+    }
+    return true;
+  },
+);
+
+export const hubLagDirtiesCache = TLA.always(
+  (before: {
+    cacheExists: boolean;
+    cacheDirty: boolean;
+    folderSeqs: FolderSeq[];
+    watermark: 0 | 1 | 2 | 3 | 4 | 5 | 6;
+  }) => {
+    if (lastAction !== 'hub_lagged') return true;
+    if (!before.cacheExists || before.cacheDirty) return false;
+    if (!cacheExists || !cacheDirty) return false;
+    if (!sameFolder(before.folderSeqs, folderSeqs)) return false;
+    return before.watermark === watermark;
+  },
+);
+
+export const hubInactiveItemMarksStale = TLA.always(
+  (before: {
+    cacheActive: boolean;
+    cacheExists: boolean;
+    cacheDirty: boolean;
+    cacheStale: boolean;
+    folderSeqs: FolderSeq[];
+    watermark: 0 | 1 | 2 | 3 | 4 | 5 | 6;
+  }) => {
+    if (lastAction !== 'hub_item') return true;
+    if (before.cacheActive || !before.cacheExists || before.cacheDirty || before.cacheStale) return false;
+    if (!cacheStale || cacheDirty || cacheActive) return false;
+    if (!sameFolder(before.folderSeqs, folderSeqs)) return false;
+    return before.watermark === watermark;
+  },
+);
+
+export const truncatedReloadKeepsLocalPrefix = TLA.always((before: { folderSeqs: FolderSeq[] }) => {
   if (lastAction !== 'resolve_load') return true;
   if (lastSnapshotKind !== 'truncated_tail' && lastSnapshotKind !== 'truncated_empty') return true;
   const base = baseSeqsFor(lastSnapshotKind);
@@ -455,4 +453,4 @@ export const truncatedReloadKeepsLocalPrefix = (before: { folderSeqs: FolderSeq[
   if (folderSeqs.length < prefix.length) return false;
   for (let i = 0; i < prefix.length; i += 1) if (folderSeqs[i] !== prefix[i]) return false;
   return true;
-};
+});

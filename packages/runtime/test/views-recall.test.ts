@@ -241,9 +241,9 @@ test('view compiler — compaction summaries are non-searchable and stale pointe
   assert.equal(sliced.truncated, true);
 });
 
-test('view compiler — property: lowering never reorders/renumbers and pointers resolve', () => {
+test('view compiler — property: lowering never reorders/renumbers and pointers resolve', async () => {
   const textArb = fc.string({ minLength: 0, maxLength: 80 });
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.array(
         fc.record({

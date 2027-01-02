@@ -8,8 +8,7 @@ import { HttpError } from '@dirijen/web-sdk/server';
 import { type ModuleResolver, nodeModuleResolver } from '../module-resolver.ts';
 
 export type InstallTarget =
-  | { readonly kind: 'path'; readonly path: string }
-  | { readonly kind: 'package'; readonly specifier: string };
+  { readonly kind: 'path'; readonly path: string } | { readonly kind: 'package'; readonly specifier: string };
 
 /** Classify an install source, strictly honouring an explicit `kind` when provided. */
 export async function classifyInstallSource(

@@ -37,7 +37,7 @@ import { fcParams } from './setup-fc.ts';
 
 test('server/files/*: attachments, policy, fs-safety, files, and workspace-fs cover all branches', async () => {
   // Property checks on sanitizeRelPath & resolveWithinRoot
-  fc.assert(
+  await fc.assert(
     fc.property(fc.string({ maxLength: 40 }), (raw) => {
       const res = sanitizeRelPath(raw);
       if (
@@ -373,7 +373,7 @@ test('workspace directory indexing stays inside roots and keeps deterministic or
 
 test('server/git/*: git-runner, git-panel, and git-worktree cover all branches', async () => {
   // Pure parseNameStatusZ, parsePorcelainV2, and parseNumstatZ edge tokens
-  fc.assert(
+  await fc.assert(
     fc.property(fc.stringMatching(/^[a-z0-9]{1,8}$/), fc.stringMatching(/^[a-z0-9]{1,8}$/), (a, b) => {
       const out = parseNameStatusZ(`R100\0${a}.ts\0${b}.ts\0C80\0c.ts\0d.ts\0badtoken\0M\0e.ts\0`);
       assert.equal(out.length, 3);

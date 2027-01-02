@@ -2,6 +2,7 @@
 exact = true
 
 [test]
+preload = ["./packages/web-sdk/test/preload-dom.ts"]
 coverage = false
 coverageSkipTestFiles = true
 coverageReporter = ["text", "lcov"]

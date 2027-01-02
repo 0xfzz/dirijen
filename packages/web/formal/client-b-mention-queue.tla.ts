@@ -17,6 +17,7 @@
  * @covers packages/web/src/client/lib/mention-queue.ts
  * @covers packages/web/src/client/lib/composer-mention.ts
  */
+import { TLA } from 'tla';
 import {
   allocateMentionRequestId,
   appendMentionItem,
@@ -54,30 +55,27 @@ export const allocateRequest = () => {
   lastAction = 'allocate_request';
 };
 
-/** @always */
-export const drainReturnsPriorQueueInOrder = (before: { mentionItems: MentionId[] }) => {
+export const drainReturnsPriorQueueInOrder = TLA.always((before: { mentionItems: MentionId[] }) => {
   if (lastAction !== 'drain_mentions') return true;
   if (lastDrained.length !== before.mentionItems.length) return false;
   for (let i = 0; i < before.mentionItems.length; i += 1) {
     if (lastDrained[i] !== before.mentionItems[i]) return false;
   }
   return mentionItems.length === 0;
-};
+});
 
-/** @always */
-export const appendPreservesPriorOrder = (before: { mentionItems: MentionId[] }) => {
+export const appendPreservesPriorOrder = TLA.always((before: { mentionItems: MentionId[] }) => {
   if (lastAction !== 'append_mention') return true;
   if (mentionItems.length !== before.mentionItems.length + 1) return false;
   for (let i = 0; i < before.mentionItems.length; i += 1) {
     if (mentionItems[i] !== before.mentionItems[i]) return false;
   }
   return true;
-};
+});
 
-/** @always */
-export const allocateAdvancesCounter = (before: { nextRequestId: 1 | 2 | 3 }) => {
+export const allocateAdvancesCounter = TLA.always((before: { nextRequestId: 1 | 2 | 3 }) => {
   if (lastAction !== 'allocate_request') return true;
   return lastAllocated === before.nextRequestId && nextRequestId === before.nextRequestId + 1;
-};
+});
 
 export const mentionQueueBounded = () => mentionItems.length <= 2 && lastDrained.length <= 2;

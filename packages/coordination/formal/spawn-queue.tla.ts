@@ -22,6 +22,7 @@
  * parent/root validation beyond the modeled dependency root, journal/hook/
  * parent-wake emissions, queued-brief payload bytes, dispatch timers.
  */
+import { TLA } from 'tla';
 import {
   canTransitionParticipant,
   isActiveSlotState,
@@ -148,11 +149,12 @@ export const cancelPolicyResolvesDependencyFailure = () =>
   !(w2DependsOnW1 && (w1State === 'failed' || w1State === 'cancelled') && w2DepFailPolicy === 'cancel') ||
   w2State === 'cancelled';
 
-/** @always */
-export const turnCountsNeverDecrease = (before: { w1Turns: number; w2Turns: number }) =>
-  w1Turns >= before.w1Turns && w2Turns >= before.w2Turns;
+export const turnCountsNeverDecrease = TLA.always(
+  (before: { w1Turns: number; w2Turns: number }) => w1Turns >= before.w1Turns && w2Turns >= before.w2Turns,
+);
 
-/** @always */
-export const terminalParticipantsNeverBecomeQueuedAgain = (before: { w1State: Spot; w2State: Spot }) =>
-  (!isTerminalSpot(before.w1State) || w1State !== 'queued') &&
-  (!isTerminalSpot(before.w2State) || w2State !== 'queued');
+export const terminalParticipantsNeverBecomeQueuedAgain = TLA.always(
+  (before: { w1State: Spot; w2State: Spot }) =>
+    (!isTerminalSpot(before.w1State) || w1State !== 'queued') &&
+    (!isTerminalSpot(before.w2State) || w2State !== 'queued'),
+);

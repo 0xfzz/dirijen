@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parseSkillResourceUri, skillResourceUri } from '@dirijen/runtime';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   boundOutputText,
   buildInputSchema,
@@ -28,8 +28,8 @@ import { fcParams } from './setup-fc.ts';
 const idArb = fc.oneof(fc.string(), fc.integer(), fc.constant(null));
 const methodArb = fc.stringMatching(/^[a-zA-Z][a-zA-Z0-9_/.-]{0,30}$/);
 
-test('JSON-RPC parse preserves ids/methods and encodes one response per line', () => {
-  fc.assert(
+test('JSON-RPC parse preserves ids/methods and encodes one response per line', async () => {
+  await fc.assert(
     fc.property(
       idArb,
       methodArb,
@@ -74,14 +74,14 @@ test('notifications (including missing ids and legacy array frames) never produc
   assert.equal(arrayParsed.kind, 'notification');
 });
 
-test('invalid JSON and non-object JSON values map to -32700 with null id', () => {
+test('invalid JSON and non-object JSON values map to -32700 with null id', async () => {
   const nonObjectJsonArb = fc.oneof(
     fc.constant('null'),
     fc.constant('1'),
     fc.constant('"text"'),
     fc.constant('true'),
   );
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.oneof(
         nonObjectJsonArb,
@@ -123,7 +123,7 @@ test('request id map keys distinguish string, number, and null ids', () => {
   assert.equal(keys.size, 4);
 });
 
-test('skill URI parser rejects traversal/encoding/query/hash and round-trips valid paths', () => {
+test('skill URI parser rejects traversal/encoding/query/hash and round-trips valid paths', async () => {
   const malicious = fc.oneof(
     fc.constant('skill://dirijen/dirijen-agent/../dirijen-recall/SKILL.md'),
     fc.constant('skill://dirijen/dirijen-agent/references/../../etc/passwd'),
@@ -138,13 +138,13 @@ test('skill URI parser rejects traversal/encoding/query/hash and round-trips val
     fc.constant('/etc/passwd'),
     fc.constant('SKILL.md'),
   );
-  fc.assert(
+  await fc.assert(
     fc.property(malicious, (uri) => {
       assert.equal(parseSkillResourceUri(uri), null, uri);
     }),
     fcParams,
   );
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.constantFrom('dirijen-agent', 'dirijen-recall', 'dirijen-recipe-security-audit'),
       fc.constantFrom('SKILL.md', 'references/recovery.md', 'references/a-b_c.md'),
@@ -157,14 +157,14 @@ test('skill URI parser rejects traversal/encoding/query/hash and round-trips val
   );
 });
 
-test('env gate fails closed iff session id or state dir is missing/blank', () => {
+test('env gate fails closed iff session id or state dir is missing/blank', async () => {
   const envValueArb = fc.oneof(
     fc.constant(undefined),
     fc.constant(''),
     fc.constant('   '),
     fc.string({ minLength: 1, maxLength: 20 }).map((value) => `  ${value}  `),
   );
-  fc.assert(
+  await fc.assert(
     fc.property(envValueArb, envValueArb, (sessionId, stateDir) => {
       const gate = evaluateMcpEnv({
         DIRIJEN_SESSION_ID: sessionId,
@@ -193,7 +193,7 @@ test('env gate fails closed iff session id or state dir is missing/blank', () =>
   );
 });
 
-test('every catalog schema is JSON-serializable and rejects actor override keys', () => {
+test('every catalog schema is JSON-serializable and rejects actor override keys', async () => {
   assert.equal(catalogDeclaresForbiddenKey(), undefined);
   for (const tool of MCP_TOOL_SPECS) {
     const schema = buildInputSchema(tool);
@@ -206,7 +206,7 @@ test('every catalog schema is JSON-serializable and rejects actor override keys'
       assert.equal(Object.hasOwn(parsed.properties, key), false);
     }
   }
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.constantFrom(...MCP_TOOL_SPECS.map((tool) => tool.name)),
       fc.constantFrom(...FORBIDDEN_OVERRIDE_KEYS),
@@ -219,7 +219,7 @@ test('every catalog schema is JSON-serializable and rejects actor override keys'
     ),
     fcParams,
   );
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.constantFrom(...MCP_TOOL_SPECS.map((tool) => tool.name)),
       fc.dictionary(
@@ -244,13 +244,13 @@ test('every catalog schema is JSON-serializable and rejects actor override keys'
   );
 });
 
-test('boundOutputText guarantees UTF-8 byte ceilings and truncation notice', () => {
+test('boundOutputText guarantees UTF-8 byte ceilings and truncation notice', async () => {
   const unicodeArb = fc
     .array(fc.integer({ min: 0x20, max: 0x10ffff }), { maxLength: 40 })
     .map((codes) => codes.map((code) => String.fromCodePoint(code)).join(''));
   const textArb = fc.oneof(fc.string(), fc.string({ unit: 'binary' }), unicodeArb);
   const limitArb = fc.integer({ min: 16, max: 1024 });
-  fc.assert(
+  await fc.assert(
     fc.property(textArb, limitArb, (text, maxBytes) => {
       const bounded = boundOutputText(text, maxBytes);
       const bytes = new TextEncoder().encode(bounded).length;

@@ -144,8 +144,8 @@ const safeContextArb: fc.Arbitrary<GeneratedContext> = fc.record({
   toolSurface: fc.constantFrom('mcp' as const, 'cli' as const),
 });
 
-test('property: rendering resolves every known placeholder and preserves frontmatter for arbitrary context', () => {
-  fc.assert(
+test('property: rendering resolves every known placeholder and preserves frontmatter for arbitrary context', async () => {
+  await fc.assert(
     fc.property(safeContextArb, (context) => {
       const rendered = renderSkillAsset(recipeTemplate, toRenderContext(context));
       assert.equal(collectPlaceholderKeys(rendered.skillFile.content).length, 0);
@@ -174,8 +174,8 @@ test('property: rendering resolves every known placeholder and preserves frontma
   );
 });
 
-test('property: arbitrary context (including braces) is single-pass escaped and never reinterpreted as template syntax', () => {
-  fc.assert(
+test('property: arbitrary context (including braces) is single-pass escaped and never reinterpreted as template syntax', async () => {
+  await fc.assert(
     fc.property(generatedContextArb, (context) => {
       const rendered = renderSkillAsset(recipeTemplate, toRenderContext(context));
       const content = rendered.skillFile.content;
@@ -210,8 +210,8 @@ test('property: arbitrary context (including braces) is single-pass escaped and 
   );
 });
 
-test('property: digest/version/resources are deterministic and byte sizes match UTF-8 content', () => {
-  fc.assert(
+test('property: digest/version/resources are deterministic and byte sizes match UTF-8 content', async () => {
+  await fc.assert(
     fc.property(generatedContextArb, (context) => {
       const renderContext = toRenderContext(context);
       const first = renderSkillAsset(recipeTemplate, renderContext);
@@ -254,12 +254,12 @@ test('property: digest/version/resources are deterministic and byte sizes match 
   );
 });
 
-test('property: any unknown placeholder key in a template is rejected', () => {
+test('property: any unknown placeholder key in a template is rejected', async () => {
   const unknownKeyArb = fc
     .stringMatching(/^[a-z][a-z0-9_]{2,12}$/)
     .filter((key) => !KNOWN_PLACEHOLDERS.has(key));
 
-  fc.assert(
+  await fc.assert(
     fc.property(unknownKeyArb, fc.constantFrom('recipe' as const, 'builtin' as const), (key, kind) => {
       const assetName = kind === 'recipe' ? 'dirijen-recipe-council' : 'dirijen-agent';
       const asset = buildSkillAsset(assetName, [
@@ -282,7 +282,7 @@ test('property: any unknown placeholder key in a template is rejected', () => {
   );
 });
 
-test('property: requested skill names are deduped and constrained to known registry names', () => {
+test('property: requested skill names are deduped and constrained to known registry names', async () => {
   const candidateArb = fc.constantFrom(
     'dirijen-recall',
     'dirijen-agent',
@@ -293,7 +293,7 @@ test('property: requested skill names are deduped and constrained to known regis
     'dirijen-agent-extra',
     'dirijen-',
   );
-  fc.assert(
+  await fc.assert(
     fc.property(fc.array(candidateArb, { maxLength: 32 }), (candidates) => {
       const actual = requestedSkillNames(candidates.join(' ; '));
       const expected = [...new Set(candidates.filter((name) => isSkillName(name)))];
@@ -304,7 +304,7 @@ test('property: requested skill names are deduped and constrained to known regis
   );
 });
 
-test('property: skillResourceUri/parseSkillResourceUri roundtrip valid paths and reject traversals', () => {
+test('property: skillResourceUri/parseSkillResourceUri roundtrip valid paths and reject traversals', async () => {
   const validNameArb = fc.constantFrom<SkillName>(...SKILL_NAMES);
   const segmentArb = fc.stringMatching(/^[a-z][a-z0-9-]{0,8}$/);
   const validPathArb = fc.oneof(
@@ -330,7 +330,7 @@ test('property: skillResourceUri/parseSkillResourceUri roundtrip valid paths and
     '',
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(validNameArb, validPathArb, (name, path) => {
       const uri = skillResourceUri(name, path);
       assert.deepEqual(parseSkillResourceUri(uri), { name, path });
@@ -338,7 +338,7 @@ test('property: skillResourceUri/parseSkillResourceUri roundtrip valid paths and
     fcParams,
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(validNameArb, badPathArb, (name, path) => {
       const uri = skillResourceUri(name, path);
       assert.equal(parseSkillResourceUri(uri), null, `rejects invalid path in ${uri}`);
@@ -346,7 +346,7 @@ test('property: skillResourceUri/parseSkillResourceUri roundtrip valid paths and
     fcParams,
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.constantFrom('unknown-skill', '../dirijen-agent', 'dirijen-agent/../x', '', 'other'),
       validPathArb,
@@ -359,7 +359,7 @@ test('property: skillResourceUri/parseSkillResourceUri roundtrip valid paths and
   );
 
   const queryOrHashArb = fc.constantFrom('?token=1', '#frag', '?a=1#b', '\\x.md');
-  fc.assert(
+  await fc.assert(
     fc.property(validNameArb, queryOrHashArb, (name, suffix) => {
       assert.equal(parseSkillResourceUri(`skill://dirijen/${name}/SKILL.md${suffix}`), null);
     }),

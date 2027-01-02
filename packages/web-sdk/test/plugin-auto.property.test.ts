@@ -47,8 +47,8 @@ const mentionedArb = fc.subarray(IDS);
 
 const toolsOf = (plugin: AutoPluginInput) => new Map(plugin.tools.map((tool) => [tool.name, tool]));
 
-test('a plugin in mention mode never gets a grant or a card', () => {
-  fc.assert(
+test('a plugin in mention mode never gets a grant or a card', async () => {
+  await fc.assert(
     fc.property(pluginsArb, mentionedArb, (plugins, mentioned) => {
       const { grants, cards } = resolveAutoGrants(plugins, mentioned);
       const mentionMode = new Set(plugins.filter((p) => p.mode === 'mention').map((p) => p.id));
@@ -58,8 +58,8 @@ test('a plugin in mention mode never gets a grant or a card', () => {
   );
 });
 
-test('a destructive tool is never granted, and writes need auto-write', () => {
-  fc.assert(
+test('a destructive tool is never granted, and writes need auto-write', async () => {
+  await fc.assert(
     fc.property(pluginsArb, mentionedArb, (plugins, mentioned) => {
       for (const grant of resolveAutoGrants(plugins, mentioned).grants) {
         const plugin = plugins.find((p) => p.id === grant.pluginId);
@@ -78,8 +78,8 @@ test('a destructive tool is never granted, and writes need auto-write', () => {
   );
 });
 
-test('two Auto plugins that share a claim never both get a grant', () => {
-  fc.assert(
+test('two Auto plugins that share a claim never both get a grant', async () => {
+  await fc.assert(
     fc.property(pluginsArb, mentionedArb, (plugins, mentioned) => {
       const granted = new Set(resolveAutoGrants(plugins, mentioned).grants.map((g) => g.pluginId));
       for (const [, ids] of claimConflicts(plugins)) {
@@ -91,8 +91,8 @@ test('two Auto plugins that share a claim never both get a grant', () => {
   );
 });
 
-test('a mentioned plugin wins: an Auto plugin sharing its claim gets nothing', () => {
-  fc.assert(
+test('a mentioned plugin wins: an Auto plugin sharing its claim gets nothing', async () => {
+  await fc.assert(
     fc.property(pluginsArb, mentionedArb, (plugins, mentioned) => {
       const claimsOfMentioned = new Set(
         plugins.filter((p) => mentioned.includes(p.id)).flatMap((p) => p.claims),
@@ -107,8 +107,8 @@ test('a mentioned plugin wins: an Auto plugin sharing its claim gets nothing', (
   );
 });
 
-test('cards are bounded, single-line, and only for granted plugins', () => {
-  fc.assert(
+test('cards are bounded, single-line, and only for granted plugins', async () => {
+  await fc.assert(
     fc.property(pluginsArb, mentionedArb, (plugins, mentioned) => {
       const { grants, cards } = resolveAutoGrants(plugins, mentioned);
       assert.ok(cards.length <= MAX_AUTO_CARDS);
@@ -127,8 +127,8 @@ test('cards are bounded, single-line, and only for granted plugins', () => {
   );
 });
 
-test('resolution is deterministic and independent of input order', () => {
-  fc.assert(
+test('resolution is deterministic and independent of input order', async () => {
+  await fc.assert(
     fc.property(pluginsArb, mentionedArb, (plugins, mentioned) => {
       const forward = resolveAutoGrants(plugins, mentioned);
       const reversed = resolveAutoGrants([...plugins].reverse(), mentioned);
@@ -137,8 +137,8 @@ test('resolution is deterministic and independent of input order', () => {
   );
 });
 
-test('a mode change the host accepts leaves that plugin in no claim conflict', () => {
-  fc.assert(
+test('a mode change the host accepts leaves that plugin in no claim conflict', async () => {
+  await fc.assert(
     fc.property(
       pluginsArb,
       fc.constantFrom(...IDS),

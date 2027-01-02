@@ -42,8 +42,8 @@ const textsArb = fc.array(
   { minLength: 1, maxLength: 5 },
 );
 
-test('chunk manifest — contiguous bounded coverage with exact line/word counts', () => {
-  fc.assert(
+test('chunk manifest — contiguous bounded coverage with exact line/word counts', async () => {
+  await fc.assert(
     fc.property(textsArb, (texts) => {
       const compiled = compiledOf(texts);
       const view = buildSessionView(compiled, { view: 'full' });
@@ -84,9 +84,9 @@ test('chunk manifest — contiguous bounded coverage with exact line/word counts
   );
 });
 
-test('chunk manifest — helper covers arbitrary line arrays and is idempotent', () => {
+test('chunk manifest — helper covers arbitrary line arrays and is idempotent', async () => {
   const linesArb = fc.array(fc.string({ maxLength: 20 }), { minLength: 0, maxLength: 40 });
-  fc.assert(
+  await fc.assert(
     fc.property(linesArb, fc.integer({ min: 1, max: 8 }), (lines, chunkLines) => {
       const first = buildViewChunks(lines, { chunkLines });
       const second = buildViewChunks(lines, { chunkLines });
@@ -161,8 +161,8 @@ test('chunk cursors — malformed/out-of-range cursors fail closed', () => {
   }
 });
 
-test('contextLines — slice expansion is bounded, deterministic, and idempotent', () => {
-  fc.assert(
+test('contextLines — slice expansion is bounded, deterministic, and idempotent', async () => {
+  await fc.assert(
     fc.property(
       textsArb,
       fc.integer({ min: 1, max: 80 }),

@@ -102,8 +102,8 @@ test('normalization — opencode projected events clean text, envelopes and inli
   );
 });
 
-test('property: opencode tool-output normalization is idempotent', () => {
-  fc.assert(
+test('property: opencode tool-output normalization is idempotent', async () => {
+  await fc.assert(
     fc.property(fc.string({ maxLength: 120 }), (text) => {
       const once = normalizeOpencodeToolOutput(text, 'read');
       assert.equal(normalizeOpencodeToolOutput(once, 'read'), once);

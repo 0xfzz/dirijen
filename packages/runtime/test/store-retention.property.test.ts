@@ -48,8 +48,8 @@ function applyRuns(items: readonly StreamItem[], maxChars: number): StreamItem[]
   return items.filter((item) => !absorbed.has(item.seq)).map((item) => merged.get(item.seq) ?? item);
 }
 
-test('property: compaction is invisible to the projected transcript and idempotent', () => {
-  fc.assert(
+test('property: compaction is invisible to the projected transcript and idempotent', async () => {
+  await fc.assert(
     fc.property(
       fc.array(fc.tuple(eventArb, fc.constantFrom('turn_1', 'turn_2')), { maxLength: 30 }),
       fc.integer({ min: 1, max: 20 }),

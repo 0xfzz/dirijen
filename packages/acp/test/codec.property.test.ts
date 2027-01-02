@@ -64,8 +64,8 @@ test('property: out-of-order responses settle their own requests; foreign frames
   );
 });
 
-test('property: a notification frame carries method and params and no id', () => {
-  fc.assert(
+test('property: a notification frame carries method and params and no id', async () => {
+  await fc.assert(
     fc.property(fc.string({ unit: 'binary' }), fc.jsonValue(), (method, params) => {
       const frames: string[] = [];
       const rpc = createRpcClient((frame) => frames.push(frame));

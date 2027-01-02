@@ -123,8 +123,7 @@ export function parseViewRequest(
 }
 
 export type JsonParseResult =
-  | { readonly ok: true; readonly value: unknown }
-  | { readonly ok: false; readonly error: string };
+  { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly error: string };
 
 /** Parse a JSON value without throwing; callers map failures to their error type. */
 export function parseJson(raw: string): JsonParseResult {

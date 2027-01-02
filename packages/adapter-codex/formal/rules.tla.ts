@@ -11,12 +11,7 @@
  * Exclusions: process/RPC transport, session queueing, full notification catalogue.
  */
 type OutcomePreset =
-  | 'selected_accept'
-  | 'selected_unknown'
-  | 'approved'
-  | 'cancelled'
-  | 'timed_out'
-  | 'rejected';
+  'selected_accept' | 'selected_unknown' | 'approved' | 'cancelled' | 'timed_out' | 'rejected';
 type ApprovalMethod = 'command' | 'file' | 'valueOf';
 type TurnStatus = 'completed' | 'interrupted' | 'failed' | 'inProgress';
 

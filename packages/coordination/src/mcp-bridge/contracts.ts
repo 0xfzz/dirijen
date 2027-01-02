@@ -16,8 +16,7 @@ export interface McpToolError {
 }
 
 export type McpToolResult<T = unknown> =
-  | { readonly ok: true; readonly result: T }
-  | { readonly ok: false; readonly error: McpToolError };
+  { readonly ok: true; readonly result: T } | { readonly ok: false; readonly error: McpToolError };
 
 export type McpToolErrorResult = Extract<McpToolResult<unknown>, { readonly ok: false }>;
 

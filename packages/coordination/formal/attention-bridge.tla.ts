@@ -27,6 +27,8 @@
  * (covered by pure rules tests), concurrent replies (first-answer-wins is
  * represented by the single status transition).
  */
+import { TLA } from 'tla';
+
 type ActiveState = 'running' | 'waiting' | 'blocked';
 type MsgStatus = 'none' | 'pending' | 'answered' | 'expired';
 type Slot = 'm1' | 'm2';
@@ -81,25 +83,25 @@ export const runningOrWaitingHaveNoPendingEscalations = () =>
 
 export const atMostOnePendingPerSlot = () => pendingEscalations() <= 2;
 
-/** @always */
-export const answeredStatusIsSticky = (before: { m1: MsgStatus; m2: MsgStatus }) =>
-  (before.m1 !== 'answered' || m1 === 'answered') && (before.m2 !== 'answered' || m2 === 'answered');
+export const answeredStatusIsSticky = TLA.always(
+  (before: { m1: MsgStatus; m2: MsgStatus }) =>
+    (before.m1 !== 'answered' || m1 === 'answered') && (before.m2 !== 'answered' || m2 === 'answered'),
+);
 
-/** @always */
-export const expiredStatusIsSticky = (before: { m1: MsgStatus; m2: MsgStatus }) =>
-  (before.m1 !== 'expired' || m1 === 'expired') && (before.m2 !== 'expired' || m2 === 'expired');
+export const expiredStatusIsSticky = TLA.always(
+  (before: { m1: MsgStatus; m2: MsgStatus }) =>
+    (before.m1 !== 'expired' || m1 === 'expired') && (before.m2 !== 'expired' || m2 === 'expired'),
+);
 
-/** @always */
-export const unblockOnlyWhenNoPendingEscalations = (before: {
-  pState: ActiveState;
-  m1: MsgStatus;
-  m2: MsgStatus;
-}) =>
-  !(before.pState === 'blocked' && pState === 'running') ||
-  (pendingEscalations() === 0 &&
-    (before.m1 !== 'answered' || m1 === 'answered') &&
-    (before.m2 !== 'answered' || m2 === 'answered'));
+export const unblockOnlyWhenNoPendingEscalations = TLA.always(
+  (before: { pState: ActiveState; m1: MsgStatus; m2: MsgStatus }) =>
+    !(before.pState === 'blocked' && pState === 'running') ||
+    (pendingEscalations() === 0 &&
+      (before.m1 !== 'answered' || m1 === 'answered') &&
+      (before.m2 !== 'answered' || m2 === 'answered')),
+);
 
-/** @always */
-export const escalateCanOnlyBlockActiveParticipants = (before: { pState: ActiveState }) =>
-  !(pState === 'blocked' && before.pState !== 'blocked') || pendingEscalations() > 0;
+export const escalateCanOnlyBlockActiveParticipants = TLA.always(
+  (before: { pState: ActiveState }) =>
+    !(pState === 'blocked' && before.pState !== 'blocked') || pendingEscalations() > 0,
+);

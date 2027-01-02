@@ -44,8 +44,8 @@ const statusForPercent = (percent: number): string =>
 
 // --- claude-sessions.ts ------------------------------------------------------
 
-test('property: encodeProjectDir preserves length and alphanumerics, admits only [a-zA-Z0-9-], and is idempotent', () => {
-  fc.assert(
+test('property: encodeProjectDir preserves length and alphanumerics, admits only [a-zA-Z0-9-], and is idempotent', async () => {
+  await fc.assert(
     fc.property(fc.string(), (cwd) => {
       const encoded = encodeProjectDir(cwd);
       assert.equal(encoded.length, cwd.length);
@@ -60,8 +60,8 @@ test('property: encodeProjectDir preserves length and alphanumerics, admits only
   );
 });
 
-test('property: describeHead/titleOf never throw and yield only a bounded single-line title (or none) and a sane cwd', () => {
-  fc.assert(
+test('property: describeHead/titleOf never throw and yield only a bounded single-line title (or none) and a sane cwd', async () => {
+  await fc.assert(
     fc.property(fc.string(), (text) => {
       const head = describeHead(text);
       const title = titleOf(text);
@@ -80,7 +80,7 @@ test('property: describeHead/titleOf never throw and yield only a bounded single
   );
 });
 
-test('property: the first prompt names the session and a single summary wins over every prompt', () => {
+test('property: the first prompt names the session and a single summary wins over every prompt', async () => {
   const promptArb = fc.constantFrom(
     'fix the build',
     'reply with pong',
@@ -89,7 +89,7 @@ test('property: the first prompt names the session and a single summary wins ove
     'add tests for the parser',
   );
   const summaryArb = fc.constantFrom('Polished title', 'Session summary', 'héllo summary');
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.array(promptArb, { minLength: 1, maxLength: 4 }),
       fc.option(summaryArb, { nil: undefined }),
@@ -119,8 +119,8 @@ test('property: the first prompt names the session and a single summary wins ove
 
 const QUOTA_STATUSES = ['allowed', 'warning', 'rejected'] as const;
 
-test('property: quotaWindowsFromUsage never throws on arbitrary JSON and only yields protocol-shaped windows; garbage yields []', () => {
-  fc.assert(
+test('property: quotaWindowsFromUsage never throws on arbitrary JSON and only yields protocol-shaped windows; garbage yields []', async () => {
+  await fc.assert(
     fc.property(fc.jsonValue(), (payload) => {
       const windows = quotaWindowsFromUsage(payload);
       assert.ok(Array.isArray(windows));
@@ -147,7 +147,7 @@ test('property: quotaWindowsFromUsage never throws on arbitrary JSON and only yi
       { limits: [] },
     ),
   );
-  fc.assert(
+  await fc.assert(
     fc.property(garbageArb, (payload) => {
       assert.deepEqual(quotaWindowsFromUsage(payload), []);
     }),
@@ -155,9 +155,9 @@ test('property: quotaWindowsFromUsage never throws on arbitrary JSON and only yi
   );
 });
 
-test('property: quota utilization is clamped into a 0-100 percent (and implies the matching status) in both endpoint shapes', () => {
+test('property: quota utilization is clamped into a 0-100 percent (and implies the matching status) in both endpoint shapes', async () => {
   const tenthsArb = fc.integer({ min: -500, max: 2500 }).map((n) => n / 10);
-  fc.assert(
+  await fc.assert(
     fc.property(tenthsArb, windowLabelArb, resetArb, (utilization, label, reset) => {
       const windows = quotaWindowsFromUsage({ [label]: { utilization, resets_at: reset } });
       assert.equal(windows.length, 1);
@@ -169,7 +169,7 @@ test('property: quota utilization is clamped into a 0-100 percent (and implies t
     }),
     fcParams,
   );
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.array(fc.record({ kind: windowLabelArb, percent: tenthsArb }), { minLength: 1, maxLength: 4 }),
       resetArb,
@@ -190,8 +190,8 @@ test('property: quota utilization is clamped into a 0-100 percent (and implies t
 
 // --- claude-history.ts -------------------------------------------------------
 
-test('property: foldTranscript never throws on arbitrary text, stamps the given sessionId on every message, and folds garbage-only input to []', () => {
-  fc.assert(
+test('property: foldTranscript never throws on arbitrary text, stamps the given sessionId on every message, and folds garbage-only input to []', async () => {
+  await fc.assert(
     fc.property(fc.string(), sessionIdArb, (text, sessionId) => {
       const messages = foldTranscript(text, sessionId);
       let previousSeq = -1;
@@ -209,7 +209,7 @@ test('property: foldTranscript never throws on arbitrary text, stamps the given 
     fc.constantFrom('', '   ', 'not json', '123', 'null', 'true', '[]', '"text"', '{broken', '[1,2,3]'),
     fc.string().map((suffix) => `garbage-${suffix}`),
   );
-  fc.assert(
+  await fc.assert(
     fc.property(fc.array(garbageLineArb, { maxLength: 6 }), (lines) => {
       assert.deepEqual(foldTranscript(lines.join('\n'), 's1'), []);
     }),
@@ -217,10 +217,10 @@ test('property: foldTranscript never throws on arbitrary text, stamps the given 
   );
 });
 
-test('property: foldTranscript preserves assistant text and user text in source order and drops sidechain work', () => {
+test('property: foldTranscript preserves assistant text and user text in source order and drops sidechain work', async () => {
   const assistantTextArb = fc.constantFrom('', 'hello', 'héllo 🌍', 'done ✓', 'multi word reply');
   const userTextArb = fc.constantFrom('hi', 'fix the build', 'héllo 🌍', 'please run the tests');
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.array(assistantTextArb, { maxLength: 5 }),
       fc.array(userTextArb, { maxLength: 5 }),
@@ -304,8 +304,8 @@ const assertReplyEnvelope = (reply: ReplyShape, requestId: string): ReplyInner =
   return inner;
 };
 
-test('property: claudePromptFrame wraps any prompt (empty and unicode included) in a user frame that round-trips through JSON', () => {
-  fc.assert(
+test('property: claudePromptFrame wraps any prompt (empty and unicode included) in a user frame that round-trips through JSON', async () => {
+  await fc.assert(
     fc.property(fc.string(), (prompt) => {
       const frame = claudePromptFrame(prompt);
       assert.deepEqual(frame, {
@@ -318,7 +318,7 @@ test('property: claudePromptFrame wraps any prompt (empty and unicode included) 
   );
 });
 
-test('property: claudeResponse is true/false only for a control_response whose request_id matches, and null for any other id', () => {
+test('property: claudeResponse is true/false only for a control_response whose request_id matches, and null for any other id', async () => {
   const expectedFor = (value: Record<string, unknown>, id: string): boolean | null => {
     if (value['type'] !== 'control_response') return null;
     const body = asRecord(value['response']);
@@ -332,7 +332,7 @@ test('property: claudeResponse is true/false only for a control_response whose r
     includeResponse: fc.boolean(),
   });
   const requestIdArb = fc.constantFrom('req-1', 'req-2');
-  fc.assert(
+  await fc.assert(
     fc.property(poolsArb, requestIdArb, (pools, requestId) => {
       const value: Record<string, unknown> = pools.includeResponse
         ? { type: pools.type, response: { subtype: pools.subtype, request_id: pools.lineId } }
@@ -346,7 +346,7 @@ test('property: claudeResponse is true/false only for a control_response whose r
     }),
     fcParams,
   );
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.record({ type: fc.jsonValue(), response: fc.jsonValue() }),
       requestIdArb,
@@ -361,12 +361,12 @@ test('property: claudeResponse is true/false only for a control_response whose r
   );
 });
 
-test('property: claudeReply allows a question only with an answer keyed by question text, and denies every refusal shape', () => {
+test('property: claudeReply allows a question only with an answer keyed by question text, and denies every refusal shape', async () => {
   const answerValueArb: fc.Arbitrary<string | string[]> = fc.constantFrom<string | string[]>('Red', [
     'Red',
     'Blue',
   ]);
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.constantFrom('Which colour?', 'Pick a repo?', 'héllo?'),
       fc.constantFrom('Red', 'Blue', 'Green'),
@@ -473,7 +473,7 @@ test('property: claudeReply allows a question only with an answer keyed by quest
   );
 });
 
-test('property: claudeReply allows a permission only for approval-shaped outcomes and preserves the (possibly edited) input', () => {
+test('property: claudeReply allows a permission only for approval-shaped outcomes and preserves the (possibly edited) input', async () => {
   const outcomeKindArb = fc.constantFrom(
     'approved-edit',
     'approved-plain',
@@ -487,7 +487,7 @@ test('property: claudeReply allows a permission only for approval-shaped outcome
     'timed_out',
     'deferred',
   );
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.constantFrom('req-1', 'req-2'),
       fc.constantFrom('git status', 'ls -la', 'echo héllo'),
@@ -575,8 +575,8 @@ test('property: claudeReply allows a permission only for approval-shaped outcome
 
 const MCP_STATUSES = ['connected', 'connecting', 'failed', 'needs_auth', 'disabled', 'configured'] as const;
 
-test('property: extractClaudeMcpServers never throws on arbitrary lines and yields only protocol statuses with runtime source', () => {
-  fc.assert(
+test('property: extractClaudeMcpServers never throws on arbitrary lines and yields only protocol statuses with runtime source', async () => {
+  await fc.assert(
     fc.property(
       fc.record({
         type: fc.jsonValue(),
@@ -615,7 +615,7 @@ test('property: extractClaudeMcpServers never throws on arbitrary lines and yiel
   );
 });
 
-test('property: extractClaudeMcpServers keeps named servers in order, normalizes known statuses, and correlates mcp__ tools', () => {
+test('property: extractClaudeMcpServers keeps named servers in order, normalizes known statuses, and correlates mcp__ tools', async () => {
   const statusCaseArb: fc.Arbitrary<readonly [unknown, string]> = fc.constantFrom(
     ['connected', 'connected'] as const,
     ['ready', 'connected'] as const,
@@ -648,7 +648,7 @@ test('property: extractClaudeMcpServers keeps named servers in order, normalizes
     fc.integer({ min: 0, max: 9 }),
     fc.constant(null),
   );
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.array(entryArb, { maxLength: 5 }),
       fc.array(toolArb, { maxLength: 6 }),
@@ -693,8 +693,8 @@ test('property: extractClaudeMcpServers keeps named servers in order, normalizes
 
 // --- claude.ts (parseClaudeAuthStatus) ---------------------------------------
 
-test('property: parseClaudeAuthStatus never throws, only yields protocol auth states, ignores stderr/exitCode, and maps loggedIn faithfully', () => {
-  fc.assert(
+test('property: parseClaudeAuthStatus never throws, only yields protocol auth states, ignores stderr/exitCode, and maps loggedIn faithfully', async () => {
+  await fc.assert(
     fc.property(fc.string(), fc.string(), fc.integer({ min: -1, max: 255 }), (stdout, stderr, exitCode) => {
       const result = parseClaudeAuthStatus({ stdout, stderr, exitCode });
       // The answer must not depend on the channel the CLI happened to print to.
@@ -735,7 +735,7 @@ test('property: parseClaudeAuthStatus never throws, only yields protocol auth st
     'cloud',
     'anthropic',
   );
-  fc.assert(
+  await fc.assert(
     fc.property(
       loggedInCaseArb,
       fc.option(fc.constantFrom('api_key', 'API', 'oauth', 'claude.ai'), { nil: undefined }),

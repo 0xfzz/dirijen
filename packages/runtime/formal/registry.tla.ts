@@ -18,8 +18,10 @@
  * session flags from the adapter hooks and reports source/probe null.
  * Exclusions: adapter loading/discovery, real adapter I/O, error message text.
  */
+
 import type { AdapterSource, AgentAdapter } from '@dirijen/protocol';
 import { CONTRACT_VERSION } from '@dirijen/protocol';
+import { TLA } from 'tla';
 import { createRegistry, type Registry } from '../src/registry.ts';
 
 type Id = 'a' | 'b';
@@ -271,53 +273,44 @@ export const infoDerivesAdapterShape = () => {
   return true;
 };
 
-/** @always */
-export const validRegisterStoresSource = (before: {
-  aPresent: boolean;
-  bPresent: boolean;
-  aSource: AdapterSource;
-  bSource: AdapterSource;
-}) => {
-  if (lastOp === 'register_a') {
+export const validRegisterStoresSource = TLA.always(
+  (before: { aPresent: boolean; bPresent: boolean; aSource: AdapterSource; bSource: AdapterSource }) => {
+    if (lastOp === 'register_a') {
+      return (
+        aPresent &&
+        aSource === requestedSource &&
+        bPresent === before.bPresent &&
+        bSource === before.bSource &&
+        lastError === 'none'
+      );
+    }
+    if (lastOp === 'register_b') {
+      return (
+        bPresent &&
+        bSource === requestedSource &&
+        aPresent === before.aPresent &&
+        aSource === before.aSource &&
+        lastError === 'none'
+      );
+    }
+    return true;
+  },
+);
+
+export const invalidRegistrationIsRejected = TLA.always(
+  (before: { aPresent: boolean; bPresent: boolean; aSource: AdapterSource; bSource: AdapterSource }) => {
+    if (lastOp !== 'register_bad_contract' && lastOp !== 'register_empty_id') return true;
     return (
-      aPresent &&
-      aSource === requestedSource &&
-      bPresent === before.bPresent &&
-      bSource === before.bSource &&
-      lastError === 'none'
-    );
-  }
-  if (lastOp === 'register_b') {
-    return (
-      bPresent &&
-      bSource === requestedSource &&
+      lastError === 'CONTRACT_MISMATCH' &&
       aPresent === before.aPresent &&
+      bPresent === before.bPresent &&
       aSource === before.aSource &&
-      lastError === 'none'
+      bSource === before.bSource
     );
-  }
-  return true;
-};
+  },
+);
 
-/** @always */
-export const invalidRegistrationIsRejected = (before: {
-  aPresent: boolean;
-  bPresent: boolean;
-  aSource: AdapterSource;
-  bSource: AdapterSource;
-}) => {
-  if (lastOp !== 'register_bad_contract' && lastOp !== 'register_empty_id') return true;
-  return (
-    lastError === 'CONTRACT_MISMATCH' &&
-    aPresent === before.aPresent &&
-    bPresent === before.bPresent &&
-    aSource === before.aSource &&
-    bSource === before.bSource
-  );
-};
-
-/** @always */
-export const unregisterMatchesPresence = (before: { aPresent: boolean; bPresent: boolean }) => {
+export const unregisterMatchesPresence = TLA.always((before: { aPresent: boolean; bPresent: boolean }) => {
   if (lastOp === 'unregister_a') {
     return (
       !aPresent && aSource === 'user' && lastUnregistered === before.aPresent && bPresent === before.bPresent
@@ -329,10 +322,9 @@ export const unregisterMatchesPresence = (before: { aPresent: boolean; bPresent:
     );
   }
   return true;
-};
+});
 
-/** @always */
-export const getOutcomeMatchesPresence = (before: { aPresent: boolean; bPresent: boolean }) => {
+export const getOutcomeMatchesPresence = TLA.always((before: { aPresent: boolean; bPresent: boolean }) => {
   if (lastOp === 'get_a') {
     if (before.aPresent) return lastFetchedId === 'a' && lastError === 'none';
     return lastFetchedId === 'none' && lastError === 'ADAPTER_NOT_FOUND';
@@ -343,4 +335,4 @@ export const getOutcomeMatchesPresence = (before: { aPresent: boolean; bPresent:
   }
   if (lastOp === 'get_missing') return lastFetchedId === 'none' && lastError === 'ADAPTER_NOT_FOUND';
   return true;
-};
+});

@@ -14,6 +14,8 @@
  * startup-failure cleanup before both resources are acquired, concurrent
  * operations after close, Effect runtime internals.
  */
+import { TLA } from 'tla';
+
 type Counter = 0 | 1 | 2;
 
 let closeCalls: Counter = 0;
@@ -54,24 +56,25 @@ export const repeatedCloseNeverStartsNewCleanup = () => {
   return processStops <= 1 && stagedRemoves <= 1;
 };
 
-/** @always */
-export const closeStepRules = (before: {
-  closeCalls: Counter;
-  closing: boolean;
-  closed: boolean;
-  processStops: Counter;
-  stagedRemoves: Counter;
-}) => {
-  if (closeCalls > before.closeCalls) {
-    return processStops === before.processStops && stagedRemoves === before.stagedRemoves;
-  }
-  if (processStops > before.processStops) {
-    return processStops === 1 && before.processStops === 0 && closing;
-  }
-  if (stagedRemoves > before.stagedRemoves) {
-    return (
-      stagedRemoves === 1 && before.stagedRemoves === 0 && before.processStops === 1 && closed && !closing
-    );
-  }
-  return true;
-};
+export const closeStepRules = TLA.always(
+  (before: {
+    closeCalls: Counter;
+    closing: boolean;
+    closed: boolean;
+    processStops: Counter;
+    stagedRemoves: Counter;
+  }) => {
+    if (closeCalls > before.closeCalls) {
+      return processStops === before.processStops && stagedRemoves === before.stagedRemoves;
+    }
+    if (processStops > before.processStops) {
+      return processStops === 1 && before.processStops === 0 && closing;
+    }
+    if (stagedRemoves > before.stagedRemoves) {
+      return (
+        stagedRemoves === 1 && before.stagedRemoves === 0 && before.processStops === 1 && closed && !closing
+      );
+    }
+    return true;
+  },
+);

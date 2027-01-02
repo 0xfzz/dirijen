@@ -13,7 +13,7 @@ import {
   type Message,
   type SessionSearchHit,
 } from '@dirijen/protocol';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { parseArgs } from '../src/cli/args.ts';
 import { type CliContext, COMMANDS, HELP, relativeAge, renderTranscript } from '../src/cli/commands.ts';
 import { loadWrappers, wrapperSpecifiers } from '../src/cli/wrappers.ts';
@@ -181,7 +181,7 @@ test('index re-exports conformance and runOnce helpers', () => {
   assert.equal(reExportedConformance, runConformance);
 });
 
-test('property: assistantText joins only top-level assistant text blocks in order', () => {
+test('property: assistantText joins only top-level assistant text blocks in order', async () => {
   const blockArb = fc.oneof(
     fc.record({ type: fc.constant('text' as const), text: fc.string({ maxLength: 30 }) }),
     fc.record({
@@ -199,7 +199,7 @@ test('property: assistantText joins only top-level assistant text blocks in orde
     blocks: fc.array(blockArb, { maxLength: 5 }),
   });
 
-  fc.assert(
+  await fc.assert(
     fc.property(fc.array(msgArb, { maxLength: 8 }), (messages) => {
       const expected = messages
         .filter((m) => m.role === 'assistant' && !m.agentId)
@@ -213,8 +213,8 @@ test('property: assistantText joins only top-level assistant text blocks in orde
   );
 });
 
-test('property: truncateText never exceeds max length for positive bounds', () => {
-  fc.assert(
+test('property: truncateText never exceeds max length for positive bounds', async () => {
+  await fc.assert(
     fc.property(fc.string({ maxLength: 60 }), fc.integer({ min: -5, max: 70 }), (text, max) => {
       const result = truncateText(text, max);
       if (max <= 0) {
@@ -230,8 +230,8 @@ test('property: truncateText never exceeds max length for positive bounds', () =
   );
 });
 
-test('property: relativeAge formats second, minute, hour, day, and week buckets', () => {
-  fc.assert(
+test('property: relativeAge formats second, minute, hour, day, and week buckets', async () => {
+  await fc.assert(
     fc.property(
       fc.integer({ min: 1_000_000, max: 10_000_000_000 }),
       fc.integer({ min: -5_000, max: 30 * 24 * 3600 * 1000 }),
@@ -249,8 +249,8 @@ test('property: relativeAge formats second, minute, hour, day, and week buckets'
   );
 });
 
-test('property: wrapperSpecifiers preserves flags first and trimmed non-empty env entries', () => {
-  fc.assert(
+test('property: wrapperSpecifiers preserves flags first and trimmed non-empty env entries', async () => {
+  await fc.assert(
     fc.property(
       fc.array(fc.string({ maxLength: 20 }), { maxLength: 5 }),
       fc.option(fc.string({ maxLength: 50 }), { nil: undefined }),

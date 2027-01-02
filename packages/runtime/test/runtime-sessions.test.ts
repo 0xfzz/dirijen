@@ -562,7 +562,7 @@ test('facade, runtime, models, reducer, turn, and sessions cover full lifecycle 
     assert.ok((await rt.sessions.messages(s1.id)).length >= 1);
 
     // Background prompt (`await: false`) error caught and logged (sessions.ts:495)
-    rt.sessions.prompt(s1.id, 'fail-bg', { await: false });
+    void rt.sessions.prompt(s1.id, 'fail-bg', { await: false });
     await new Promise((r) => setTimeout(r, 15));
 
     // turn-ending ask settled via router.onSettled
@@ -664,7 +664,7 @@ test('facade, runtime, models, reducer, turn, and sessions cover full lifecycle 
     await rt.adapters.register(makeAdapter('lru'));
     for (let i = 0; i < 66; i += 1) {
       const s = await rt.sessions.create({ adapterId: 'lru', cwd: dir });
-      rt.sessions.messages(s.id);
+      await rt.sessions.messages(s.id);
     }
 
     await rt.close();
@@ -765,7 +765,7 @@ test('facade, runtime, models, reducer, turn, and sessions cover full lifecycle 
     await dSess.prepare(dCreated2.id, { warmup: true });
     // Throw on 2nd putSession (when turn settles asynchronously) -> triggers started.run().catch(...) (sessions.ts:493)
     putCountToThrow = 2;
-    dSess.prompt(dCreated2.id, 'bg-fail', { await: false });
+    void dSess.prompt(dCreated2.id, 'bg-fail', { await: false });
     await new Promise((r) => setTimeout(r, 25));
     await dSess.dispose();
     await dStore.close();

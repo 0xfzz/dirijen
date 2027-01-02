@@ -164,14 +164,14 @@ test('property: createFs atomic writes, appends, locks, chmodIfExists, and error
   });
 });
 
-test('property: createProcessInfo tracks lock ownership and validates PIDs', () => {
+test('property: createProcessInfo tracks lock ownership and validates PIDs', async () => {
   const info = createProcessInfo();
   assert.equal(info.pid, process.pid);
   assert.equal(info.platform, process.platform);
   assert.equal(info.isAlive(process.pid), true);
   assert.equal(info.isAlive(999_999_999), false);
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.oneof(
         fc.integer({ max: 0 }),
@@ -184,7 +184,7 @@ test('property: createProcessInfo tracks lock ownership and validates PIDs', () 
     fcParams,
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(fc.array(fc.stringMatching(/^[a-z0-9_-]{1,12}$/), { maxLength: 20 }), (lockIds) => {
       const prefix = `${dirijenLockPrefix()}-`;
       const held = new Set<string>();

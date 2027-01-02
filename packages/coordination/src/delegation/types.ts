@@ -20,14 +20,7 @@ export const DELEGATION_STATES = [
 export type DelegationState = (typeof DELEGATION_STATES)[number];
 
 export type DelegationEvent =
-  | 'handOver'
-  | 'start'
-  | 'block'
-  | 'resume'
-  | 'complete'
-  | 'fail'
-  | 'cancel'
-  | 'reject';
+  'handOver' | 'start' | 'block' | 'resume' | 'complete' | 'fail' | 'cancel' | 'reject';
 
 export interface Delegation {
   readonly id: string;

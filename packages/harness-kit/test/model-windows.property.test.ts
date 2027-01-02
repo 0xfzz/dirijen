@@ -9,8 +9,8 @@ const id = fc.constantFrom('a', 'b', 'c', '__proto__');
 const size = fc.oneof(fc.integer(), fc.constantFrom(Number.NaN, Number.POSITIVE_INFINITY, 0));
 const model = fc.record({ id, contextWindow: size }, { requiredKeys: ['id'] });
 
-test('property: only unsized models take a catalogue window, and only a usable one', () => {
-  fc.assert(
+test('property: only unsized models take a catalogue window, and only a usable one', async () => {
+  await fc.assert(
     fc.property(fc.array(model), fc.array(fc.tuple(id, size)), (models, entries) => {
       const windows = new Map(entries);
       const sized = applyModelWindows(models, windows);

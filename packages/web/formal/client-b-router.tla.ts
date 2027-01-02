@@ -12,7 +12,7 @@
  * Bounds: fixed path/search/hash/route presets; overlay page registry empty
  * (built-in gallery/plugins only; plugin registration excluded).
  * Properties: parsed snapshot matches the cached location and is reparsed only
- * on location/hash/registry-version change (`@always readReusedOnlyOnMatchingCache`);
+ * on location/hash/registry-version change (`TLA.always readReusedOnlyOnMatchingCache`);
  * navigation clears the snapshot cache; rewrite is idempotent/canonical
  * (`canonicalHref` returns null after); snapshot route matches parseRoute of
  * current location; case matrix checks URL route parsing/encoding/legacy query
@@ -64,6 +64,7 @@ class SearchParamsShim {
 }
 (globalThis as unknown as { URLSearchParams: typeof SearchParamsShim }).URLSearchParams = SearchParamsShim;
 
+import { TLA } from 'tla';
 import {
   canonicalHref,
   parseRoute,
@@ -250,36 +251,34 @@ export const snapshotMatchesCurrentLocation = () => {
   );
 };
 
-/** @always */
-export const readReusedOnlyOnMatchingCache = (before: {
-  pathname: PathPreset;
-  search: SearchPreset;
-  hash: HashPreset;
-  registryVersion: 0 | 1;
-  cachePresent: boolean;
-  cacheVersion: 0 | 1;
-}) => {
-  if (lastAction !== 'read') return true;
-  const expectedReuse =
-    before.cachePresent &&
-    before.cacheVersion === before.registryVersion &&
-    pathname === before.pathname &&
-    search === before.search &&
-    hash === before.hash;
-  return lastReused === expectedReuse;
-};
+export const readReusedOnlyOnMatchingCache = TLA.always(
+  (before: {
+    pathname: PathPreset;
+    search: SearchPreset;
+    hash: HashPreset;
+    registryVersion: 0 | 1;
+    cachePresent: boolean;
+    cacheVersion: 0 | 1;
+  }) => {
+    if (lastAction !== 'read') return true;
+    const expectedReuse =
+      before.cachePresent &&
+      before.cacheVersion === before.registryVersion &&
+      pathname === before.pathname &&
+      search === before.search &&
+      hash === before.hash;
+    return lastReused === expectedReuse;
+  },
+);
 
 /** Navigation that changes location drops the cached snapshot. */
-/** @always */
-export const changedNavigationClearsCache = (before: {
-  pathname: PathPreset;
-  search: SearchPreset;
-  hash: HashPreset;
-}) => {
-  if (lastAction !== 'navigate') return true;
-  const changed = before.pathname !== pathname || before.search !== search || before.hash !== hash;
-  return !changed || cachePresent === false;
-};
+export const changedNavigationClearsCache = TLA.always(
+  (before: { pathname: PathPreset; search: SearchPreset; hash: HashPreset }) => {
+    if (lastAction !== 'navigate') return true;
+    const changed = before.pathname !== pathname || before.search !== search || before.hash !== hash;
+    return !changed || cachePresent === false;
+  },
+);
 
 export const rewriteIsIdempotent = () => {
   if (lastAction !== 'rewrite') return true;

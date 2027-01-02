@@ -31,6 +31,8 @@
  * classification, event handlers attached after open (`session-exit.tla.ts`),
  * model/effort switching.
  */
+import { TLA } from 'tla';
+
 type Phase = 'spawned' | 'awaiting_state' | 'fetching_caps' | 'ready' | 'failed';
 type Reason = 'ok' | 'missing_session_id' | 'rpc_error';
 
@@ -124,56 +126,55 @@ export const readyNeverAfterTransportEnd = () => phase !== 'ready' || (transport
 export const optionalCatalogFailuresDoNotFailOpen = () =>
   phase !== 'failed' || !transportOpen || !extrasFailed;
 
-/** @always */
-export const resumeModeOnlyChangesBeforeDispatch = (before: {
-  phase: Phase;
-  resumeMode: 'new' | 'resume';
-}) => {
-  if (before.phase === 'spawned' && phase === 'spawned') return true;
-  return resumeMode === before.resumeMode;
-};
+export const resumeModeOnlyChangesBeforeDispatch = TLA.always(
+  (before: { phase: Phase; resumeMode: 'new' | 'resume' }) => {
+    if (before.phase === 'spawned' && phase === 'spawned') return true;
+    return resumeMode === before.resumeMode;
+  },
+);
 
-/** @always */
-export const transportNeverReopens = (before: { transportOpen: boolean }) =>
-  before.transportOpen || !transportOpen;
+export const transportNeverReopens = TLA.always(
+  (before: { transportOpen: boolean }) => before.transportOpen || !transportOpen,
+);
 
-/** @always */
-export const exitPromiseNeverClears = (before: { exitPromise: boolean }) =>
-  !before.exitPromise || exitPromise;
+export const exitPromiseNeverClears = TLA.always(
+  (before: { exitPromise: boolean }) => !before.exitPromise || exitPromise,
+);
 
-/** @always */
-export const phaseStepRules = (before: {
-  phase: Phase;
-  transportOpen: boolean;
-  exitPromise: boolean;
-  sessionId: 'none' | 'present';
-  closeCalls: 0 | 1;
-}) => {
-  if (before.phase === 'spawned') {
-    if (phase === 'awaiting_state') return transportOpen && before.transportOpen && closeCalls === 0;
-    if (phase === 'failed') return closeCalls === 1;
-    return phase === 'spawned';
-  }
-  if (before.phase === 'awaiting_state') {
-    if (phase === 'fetching_caps')
-      return before.transportOpen && transportOpen && sessionId === 'present' && closeCalls === 0;
-    if (phase === 'failed') return closeCalls === 1;
-    return phase === 'awaiting_state';
-  }
-  if (before.phase === 'fetching_caps') {
-    if (phase === 'ready')
-      return before.transportOpen && transportOpen && !exitPromise && sessionId === 'present';
-    if (phase === 'failed') return closeCalls === 1;
-    if (phase === 'fetching_caps') return closeCalls === 0;
-    return false;
-  }
-  if (before.phase === 'ready') {
-    return (
-      phase === 'ready' &&
-      transportOpen === before.transportOpen &&
-      exitPromise === before.exitPromise &&
-      closeCalls === 0
-    );
-  }
-  return phase === 'failed' && closeCalls === 1;
-};
+export const phaseStepRules = TLA.always(
+  (before: {
+    phase: Phase;
+    transportOpen: boolean;
+    exitPromise: boolean;
+    sessionId: 'none' | 'present';
+    closeCalls: 0 | 1;
+  }) => {
+    if (before.phase === 'spawned') {
+      if (phase === 'awaiting_state') return transportOpen && before.transportOpen && closeCalls === 0;
+      if (phase === 'failed') return closeCalls === 1;
+      return phase === 'spawned';
+    }
+    if (before.phase === 'awaiting_state') {
+      if (phase === 'fetching_caps')
+        return before.transportOpen && transportOpen && sessionId === 'present' && closeCalls === 0;
+      if (phase === 'failed') return closeCalls === 1;
+      return phase === 'awaiting_state';
+    }
+    if (before.phase === 'fetching_caps') {
+      if (phase === 'ready')
+        return before.transportOpen && transportOpen && !exitPromise && sessionId === 'present';
+      if (phase === 'failed') return closeCalls === 1;
+      if (phase === 'fetching_caps') return closeCalls === 0;
+      return false;
+    }
+    if (before.phase === 'ready') {
+      return (
+        phase === 'ready' &&
+        transportOpen === before.transportOpen &&
+        exitPromise === before.exitPromise &&
+        closeCalls === 0
+      );
+    }
+    return phase === 'failed' && closeCalls === 1;
+  },
+);

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { parseRuntimeDaemonDescriptor, RUNTIME_DAEMON_PROTOCOL_VERSION } from '../src/daemon/index.ts';
 import { fcParams } from './setup-fc.ts';
 
-test('property: parseRuntimeDaemonDescriptor accepts only valid loopback descriptors', () => {
-  fc.assert(
+test('property: parseRuntimeDaemonDescriptor accepts only valid loopback descriptors', async () => {
+  await fc.assert(
     fc.property(
       fc.record({
         version: fc.constant(RUNTIME_DAEMON_PROTOCOL_VERSION),
@@ -33,8 +33,8 @@ test('property: parseRuntimeDaemonDescriptor accepts only valid loopback descrip
   );
 });
 
-test('property: non-loopback endpoints, bad versions, and arbitrary values are rejected without throwing', () => {
-  fc.assert(
+test('property: non-loopback endpoints, bad versions, and arbitrary values are rejected without throwing', async () => {
+  await fc.assert(
     fc.property(fc.anything(), (value) => {
       const result = parseRuntimeDaemonDescriptor(value);
       assert.ok(result === null || result.version === RUNTIME_DAEMON_PROTOCOL_VERSION);

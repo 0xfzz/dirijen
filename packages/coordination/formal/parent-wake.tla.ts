@@ -36,6 +36,8 @@
  * duplicate-eventSeq items in one buffer, exact prompt string (format model).
  * @covers packages/coordination/src/parent-wake.ts
  */
+import { TLA } from 'tla';
+
 type Preset =
   | 'coordinator'
   | 'opened_run'
@@ -271,53 +273,46 @@ export const flushConsumesBuffer = () => {
 
 export const busyRecipientGetsNoResult = () => !busy || lastOutcome !== 'flush_lifecycle';
 
-/** @always */
-export const heldResultsSurviveUnreadFlush = (before: {
-  busy: boolean;
-  observed: boolean;
-  plainLife: number;
-  preset: Preset;
-  closed: boolean;
-}) => {
-  if (lastOutcome !== 'flush_held' || !before.busy) return true;
-  return plainLife === before.plainLife;
-};
+export const heldResultsSurviveUnreadFlush = TLA.always(
+  (before: { busy: boolean; observed: boolean; plainLife: number; preset: Preset; closed: boolean }) => {
+    if (lastOutcome !== 'flush_held' || !before.busy) return true;
+    return plainLife === before.plainLife;
+  },
+);
 
-/** @always */
-export const observedItemNeverPromptsAndMarkConsumed = (before: {
-  observed: boolean;
-  seq1Item: Seq1Item;
-  itemTotal: number;
-}) => {
-  if (
-    before.seq1Item === 'none' ||
-    !before.observed ||
-    before.itemTotal === 0 ||
-    !isFlushOutcome(lastOutcome)
-  ) {
+export const observedItemNeverPromptsAndMarkConsumed = TLA.always(
+  (before: { observed: boolean; seq1Item: Seq1Item; itemTotal: number }) => {
+    if (
+      before.seq1Item === 'none' ||
+      !before.observed ||
+      before.itemTotal === 0 ||
+      !isFlushOutcome(lastOutcome)
+    ) {
+      return true;
+    }
+    if (observed) return false;
+    if (seq1Item === before.seq1Item && lastOutcome === 'flush_held') return false;
+    if (before.seq1Item === 'ask' && before.itemTotal === 1) {
+      return lastOutcome !== 'flush_ask';
+    }
     return true;
-  }
-  if (observed) return false;
-  if (seq1Item === before.seq1Item && lastOutcome === 'flush_held') return false;
-  if (before.seq1Item === 'ask' && before.itemTotal === 1) {
-    return lastOutcome !== 'flush_ask';
-  }
-  return true;
-};
+  },
+);
 
-/** @always */
-export const staleAskOnlyFlushEmpties = (before: {
-  messageStatus: MessageStatus;
-  plainAsk: number;
-  plainLife: number;
-  seq1Item: Seq1Item;
-  prompts: 0 | 1 | 2;
-}) => {
-  if (!isFlushOutcome(lastOutcome)) return true;
-  const onlyAsk =
-    before.plainLife === 0 &&
-    (before.seq1Item === 'none' || before.seq1Item === 'ask') &&
-    before.plainAsk + (before.seq1Item === 'ask' ? 1 : 0) > 0;
-  if (!onlyAsk || messageStillRelevant(before.messageStatus)) return true;
-  return lastOutcome === 'flush_empty' && prompts === before.prompts;
-};
+export const staleAskOnlyFlushEmpties = TLA.always(
+  (before: {
+    messageStatus: MessageStatus;
+    plainAsk: number;
+    plainLife: number;
+    seq1Item: Seq1Item;
+    prompts: 0 | 1 | 2;
+  }) => {
+    if (!isFlushOutcome(lastOutcome)) return true;
+    const onlyAsk =
+      before.plainLife === 0 &&
+      (before.seq1Item === 'none' || before.seq1Item === 'ask') &&
+      before.plainAsk + (before.seq1Item === 'ask' ? 1 : 0) > 0;
+    if (!onlyAsk || messageStillRelevant(before.messageStatus)) return true;
+    return lastOutcome === 'flush_empty' && prompts === before.prompts;
+  },
+);

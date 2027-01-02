@@ -42,8 +42,8 @@ const comment: fc.Arbitrary<ReviewComment> = fc.record({
   body: hostileText.map((body) => `x${body}`),
 });
 
-test('any comment text stays inside its own <comment> of one well-formed block', () => {
-  fc.assert(
+test('any comment text stays inside its own <comment> of one well-formed block', async () => {
+  await fc.assert(
     fc.property(fc.array(comment, { minLength: 1, maxLength: 5 }), (comments) => {
       const batch = parseReviewBatch({ comments });
       const block = parseDirijenPromptBlock(formatReviewBlock(batch));
@@ -57,7 +57,7 @@ test('any comment text stays inside its own <comment> of one well-formed block',
   );
 });
 
-test('batches never exceed the limits and account for every entry', () => {
+test('batches never exceed the limits and account for every entry', async () => {
   const sized = fc.record({
     id: fc.uuid(),
     path: fc.constant('src/a.ts'),
@@ -67,7 +67,7 @@ test('batches never exceed the limits and account for every entry', () => {
     quote: fc.constant([]),
     body: fc.integer({ min: 0, max: REVIEW_LIMITS.bodyChars + 100 }).map((length) => 'y'.repeat(length)),
   });
-  fc.assert(
+  await fc.assert(
     fc.property(fc.array(fc.oneof(sized, fc.anything()), { maxLength: 80 }), (entries) => {
       const batch = parseReviewBatch({ comments: entries });
       assert.equal(batch.comments.length + batch.omitted, entries.length);

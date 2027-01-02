@@ -32,12 +32,7 @@ type SecretId = 'short' | 'long32' | 'fresh43';
 type StorageKind = 'none' | 'injected_db' | 'state_dir';
 type PrevMode = 'array_strings' | 'array_mixed' | 'malformed' | 'object';
 type StoreOutcome =
-  | 'none'
-  | 'fresh_no_save'
-  | 'loaded_db'
-  | 'legacy_imported'
-  | 'fresh_initialized'
-  | 'save_failed';
+  'none' | 'fresh_no_save' | 'loaded_db' | 'legacy_imported' | 'fresh_initialized' | 'save_failed';
 type Status = 'ok' | 'error';
 type SaveOutcome = 'commit' | 'rollback';
 

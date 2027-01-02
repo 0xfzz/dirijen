@@ -30,7 +30,7 @@ import {
 import { fcParams } from './setup-fc.ts';
 import { fixtureFor } from './wire-fixtures.ts';
 
-test('client/runtime/errors & responsive: describeError, viewport checks, and Enter submit rules', () => {
+test('client/runtime/errors & responsive: describeError, viewport checks, and Enter submit rules', async () => {
   assert.equal(describeError(new WireError(400, 'BAD', 'Bad input')), 'Bad input');
   assert.equal(describeError(new WireError(400, 'BAD', 'Bad input', 'Fix it')), 'Bad input — Fix it');
   assert.equal(describeError(new Error('boom')), 'boom');
@@ -38,7 +38,7 @@ test('client/runtime/errors & responsive: describeError, viewport checks, and En
   assert.equal(new WireError(401, 'UNAUTHORIZED', 'nope').isUnauthorized, true);
   assert.equal(new WireError(400, 'BAD', 'nope').isUnauthorized, false);
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.integer({ min: 100, max: 2000 }),
       fc.integer({ min: 100, max: 2000 }),
@@ -106,7 +106,7 @@ test('client/runtime/errors & responsive: describeError, viewport checks, and En
   }
 });
 
-test('client/runtime/storage & shell-layout: memory, browser, error tolerance, and fast-check round-trip', () => {
+test('client/runtime/storage & shell-layout: memory, browser, error tolerance, and fast-check round-trip', async () => {
   const mem = createMemoryStorage();
   writeStorageItem(mem, 'k1', 'v1');
   assert.equal(readStorageItem(mem, 'k1'), 'v1');
@@ -162,7 +162,7 @@ test('client/runtime/storage & shell-layout: memory, browser, error tolerance, a
   assert.equal(loadShellLayout(mem), null);
   saveShellLayout(mem, { a: -5 }); // skips invalid sizes cleanly
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.dictionary(fc.stringMatching(/^[a-z]{1,6}$/), fc.integer({ min: 0, max: 100 }), {
         minKeys: 1,

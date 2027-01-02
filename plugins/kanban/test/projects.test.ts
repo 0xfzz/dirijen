@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { createDefaultBoard, createTask } from '../src/domain.ts';
 import {
   buildProjectBoardView,
@@ -172,8 +172,8 @@ test('project resolution, task prefixes, board views, and duplicate-key normaliz
   assert.equal(deduped.projects.length, 2);
 });
 
-test('normalizeWorkspace is crash-free and keeps workspace invariants across arbitrary inputs', () => {
-  fc.assert(
+test('normalizeWorkspace is crash-free and keeps workspace invariants across arbitrary inputs', async () => {
+  await fc.assert(
     fc.property(fc.anything(), fc.anything(), (rawProjects, rawLegacy) => {
       const workspace = normalizeWorkspace(rawProjects, rawLegacy, 5000);
       assert.ok(workspace.projects.length >= 1 && workspace.projects.length <= KANBAN_LIMITS.maxProjects);

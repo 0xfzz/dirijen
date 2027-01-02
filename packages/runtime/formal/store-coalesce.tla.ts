@@ -22,7 +22,9 @@
  * pruning/search index, cross-process visibility, stream delta coalescing
  * (covered by `store-delta.tla.ts`).
  */
+
 import type { PendingAttention, Session } from '@dirijen/protocol';
+import { TLA } from 'tla';
 import { deleteSessionInMemory, putSessionInMemory, touchSessionInMemory } from '../src/store/sessions.ts';
 
 type Op = 'none' | 'put' | 'touch' | 'delete' | 'flush';
@@ -166,89 +168,70 @@ export const flushDirty = () => {
 
 export const observerRowAndRequestUntouched = () => hasS2 && verS2 === 1 && !dirtyS2 && reqS2;
 
-/** @always */
-export const putCoalescingRules = (before: {
-  hasS1: boolean;
-  verS1: 1 | 2;
-  dirtyS1: boolean;
-  reqS1: boolean;
-  storeMode: StoreMode;
-}) => {
-  if (lastOp !== 'put') return true;
-  if (before.storeMode === 'readonly') {
-    return (
-      !persisted &&
-      !scheduled &&
-      hasS1 === before.hasS1 &&
-      verS1 === before.verS1 &&
-      dirtyS1 === before.dirtyS1 &&
-      reqS1 === before.reqS1
-    );
-  }
-  if (persisted !== (before.storeMode === 'writable')) return false;
-  return hasS1 && verS1 === lastVersion && !dirtyS1 && reqS1 === before.reqS1;
-};
+export const putCoalescingRules = TLA.always(
+  (before: { hasS1: boolean; verS1: 1 | 2; dirtyS1: boolean; reqS1: boolean; storeMode: StoreMode }) => {
+    if (lastOp !== 'put') return true;
+    if (before.storeMode === 'readonly') {
+      return (
+        !persisted &&
+        !scheduled &&
+        hasS1 === before.hasS1 &&
+        verS1 === before.verS1 &&
+        dirtyS1 === before.dirtyS1 &&
+        reqS1 === before.reqS1
+      );
+    }
+    if (persisted !== (before.storeMode === 'writable')) return false;
+    return hasS1 && verS1 === lastVersion && !dirtyS1 && reqS1 === before.reqS1;
+  },
+);
 
-/** @always */
-export const touchCoalescingRules = (before: {
-  hasS1: boolean;
-  verS1: 1 | 2;
-  dirtyS1: boolean;
-  reqS1: boolean;
-  storeMode: StoreMode;
-}) => {
-  if (lastOp !== 'touch') return true;
-  if (before.storeMode === 'readonly') {
-    return (
-      !persisted &&
-      !scheduled &&
-      hasS1 === before.hasS1 &&
-      verS1 === before.verS1 &&
-      dirtyS1 === before.dirtyS1 &&
-      reqS1 === before.reqS1
-    );
-  }
-  if (reqS1 !== before.reqS1) return false;
-  const closed = before.storeMode === 'closed';
-  return hasS1 && verS1 === lastVersion && dirtyS1 === !closed && scheduled === !closed;
-};
+export const touchCoalescingRules = TLA.always(
+  (before: { hasS1: boolean; verS1: 1 | 2; dirtyS1: boolean; reqS1: boolean; storeMode: StoreMode }) => {
+    if (lastOp !== 'touch') return true;
+    if (before.storeMode === 'readonly') {
+      return (
+        !persisted &&
+        !scheduled &&
+        hasS1 === before.hasS1 &&
+        verS1 === before.verS1 &&
+        dirtyS1 === before.dirtyS1 &&
+        reqS1 === before.reqS1
+      );
+    }
+    if (reqS1 !== before.reqS1) return false;
+    const closed = before.storeMode === 'closed';
+    return hasS1 && verS1 === lastVersion && dirtyS1 === !closed && scheduled === !closed;
+  },
+);
 
-/** @always */
-export const deleteCoalescingRules = (before: {
-  hasS1: boolean;
-  verS1: 1 | 2;
-  dirtyS1: boolean;
-  reqS1: boolean;
-  storeMode: StoreMode;
-}) => {
-  if (lastOp !== 'delete') return true;
-  if (before.storeMode === 'readonly') {
-    return (
-      !persisted &&
-      !scheduled &&
-      hasS1 === before.hasS1 &&
-      verS1 === before.verS1 &&
-      dirtyS1 === before.dirtyS1 &&
-      reqS1 === before.reqS1
-    );
-  }
-  return !hasS1 && verS1 === 1 && !dirtyS1 && !reqS1 && !persisted && !scheduled;
-};
+export const deleteCoalescingRules = TLA.always(
+  (before: { hasS1: boolean; verS1: 1 | 2; dirtyS1: boolean; reqS1: boolean; storeMode: StoreMode }) => {
+    if (lastOp !== 'delete') return true;
+    if (before.storeMode === 'readonly') {
+      return (
+        !persisted &&
+        !scheduled &&
+        hasS1 === before.hasS1 &&
+        verS1 === before.verS1 &&
+        dirtyS1 === before.dirtyS1 &&
+        reqS1 === before.reqS1
+      );
+    }
+    return !hasS1 && verS1 === 1 && !dirtyS1 && !reqS1 && !persisted && !scheduled;
+  },
+);
 
-/** @always */
-export const flushCoalescingRules = (before: {
-  dirtyS1: boolean;
-  verS1: 1 | 2;
-  dbVerS1: 0 | 1 | 2;
-  storeMode: StoreMode;
-}) => {
-  if (lastOp !== 'flush') return true;
-  if (!before.dirtyS1) {
-    return flushResult === 'noop' && !dirtyS1 && dbVerS1 === before.dbVerS1;
-  }
-  if (dirtyS1) return false;
-  if (before.storeMode !== 'writable') {
-    return flushResult === 'dropped' && dbVerS1 === before.dbVerS1;
-  }
-  return flushResult === 'persisted' && dbVerS1 === before.verS1;
-};
+export const flushCoalescingRules = TLA.always(
+  (before: { dirtyS1: boolean; verS1: 1 | 2; dbVerS1: 0 | 1 | 2; storeMode: StoreMode }) => {
+    if (lastOp !== 'flush') return true;
+    if (!before.dirtyS1) {
+      return flushResult === 'noop' && !dirtyS1 && dbVerS1 === before.dbVerS1;
+    }
+    if (dirtyS1) return false;
+    if (before.storeMode !== 'writable') {
+      return flushResult === 'dropped' && dbVerS1 === before.dbVerS1;
+    }
+    return flushResult === 'persisted' && dbVerS1 === before.verS1;
+  },
+);

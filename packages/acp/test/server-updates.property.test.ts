@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { agentEventToAcpUpdate } from '../src/index.ts';
 import { fcParams } from './setup-fc.ts';
 
-test('property: text and thinking deltas map faithfully to ACP session/update notifications', () => {
-  fc.assert(
+test('property: text and thinking deltas map faithfully to ACP session/update notifications', async () => {
+  await fc.assert(
     fc.property(
       fc.string({ minLength: 1, maxLength: 32 }),
       fc.string({ maxLength: 200 }),

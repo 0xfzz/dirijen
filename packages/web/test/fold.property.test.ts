@@ -137,8 +137,8 @@ function stripUndefinedKeys(value: unknown): unknown {
   return value;
 }
 
-test('property: live fold equals core projection for generated streams', () => {
-  fc.assert(
+test('property: live fold equals core projection for generated streams', async () => {
+  await fc.assert(
     fc.property(fc.array(turnArb, { maxLength: 3 }), fc.boolean(), (turns, rollbackLast) => {
       const items = buildStream(turns, rollbackLast);
 

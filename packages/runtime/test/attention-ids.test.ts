@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { createCtx } from '@dirijen/platform';
 import type { AttentionOutcome, AttentionRequest, PendingAttention } from '@dirijen/protocol';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { createAttentionRouter, syncPendingAttention } from '../src/attention.ts';
 import { createBus } from '../src/bus.ts';
 import { createPolicy } from '../src/policy.ts';

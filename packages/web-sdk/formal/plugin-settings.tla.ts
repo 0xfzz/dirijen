@@ -28,25 +28,11 @@ import { schemaConstraintsForProperty, validatePluginSettings } from '../src/sha
 
 type Target = 'none' | 'no_schema' | 'default' | 'additional' | 'property' | 'mapping';
 type NoSchemaRaw =
-  | 'undefined'
-  | 'null'
-  | 'array'
-  | 'string'
-  | 'number'
-  | 'boolean'
-  | 'object'
-  | 'proto_object';
+  'undefined' | 'null' | 'array' | 'string' | 'number' | 'boolean' | 'object' | 'proto_object';
 type DefaultRaw =
-  | 'default_valid'
-  | 'default_invalid_type'
-  | 'default_invalid_enum'
-  | 'default_invalid_constraint';
+  'default_valid' | 'default_invalid_type' | 'default_invalid_enum' | 'default_invalid_constraint';
 type AdditionalRaw =
-  | 'addl_empty'
-  | 'addl_extra'
-  | 'addl_prototype_keys'
-  | 'addl_proto_extra'
-  | 'addl_declared_a';
+  'addl_empty' | 'addl_extra' | 'addl_prototype_keys' | 'addl_proto_extra' | 'addl_declared_a';
 type PropertySchema =
   | 'string_min'
   | 'required_string'

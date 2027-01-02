@@ -40,6 +40,8 @@
  * interruption (Effect clock), console warnings.
  * @covers packages/coordination/src/host.ts
  */
+import { TLA } from 'tla';
+
 type Phase = 'none' | 'active' | 'closed';
 type TokenState = 'none' | 'empty' | 'valid';
 type TokenResult = 'none' | 'ok' | 'unauthorised';
@@ -173,22 +175,23 @@ export const tokenReadingRulesHold = () =>
 
 export const idleNeverFiresWhenDisabled = () => !idleFired || idleEnabled;
 
-/** @always */
-export const idleFiredOnlyOnQuietEnabledCheck = (before: {
-  idleFired: boolean;
-  idleEnabled: boolean;
-  connections: 0 | 1;
-  activeParticipants: 0 | 1;
-  pendingAsks: 0 | 1;
-  phase: Phase;
-}) =>
-  !idleFired ||
-  before.idleFired ||
-  (before.phase === 'active' &&
-    before.idleEnabled &&
-    before.connections === 0 &&
-    before.activeParticipants === 0 &&
-    before.pendingAsks === 0);
+export const idleFiredOnlyOnQuietEnabledCheck = TLA.always(
+  (before: {
+    idleFired: boolean;
+    idleEnabled: boolean;
+    connections: 0 | 1;
+    activeParticipants: 0 | 1;
+    pendingAsks: 0 | 1;
+    phase: Phase;
+  }) =>
+    !idleFired ||
+    before.idleFired ||
+    (before.phase === 'active' &&
+      before.idleEnabled &&
+      before.connections === 0 &&
+      before.activeParticipants === 0 &&
+      before.pendingAsks === 0),
+);
 
 export const closedFilesRespectOwnership = () =>
   phase !== 'closed' ||
@@ -211,26 +214,24 @@ export const closeReleasesOwnLock = () => phase !== 'closed' || lockState === 'n
 export const liveLockNeverClobbered = () =>
   lockState !== 'foreign_live' || (phase === 'none' && descriptorPid === 2 && tokenState === 'valid');
 
-/** @always */
-export const liveLockConflictMatchesMode = (before: {
-  lockState: 'none' | 'own' | 'foreign_live' | 'foreign_dead' | 'corrupt';
-}) => {
-  if (before.lockState !== 'foreign_live') return true;
-  if (startOutcome === 'none') return true;
-  if (requesterMode === 'daemon') return startOutcome === 'reuse_existing';
-  return startOutcome === 'stop_existing';
-};
+export const liveLockConflictMatchesMode = TLA.always(
+  (before: { lockState: 'none' | 'own' | 'foreign_live' | 'foreign_dead' | 'corrupt' }) => {
+    if (before.lockState !== 'foreign_live') return true;
+    if (startOutcome === 'none') return true;
+    if (requesterMode === 'daemon') return startOutcome === 'reuse_existing';
+    return startOutcome === 'stop_existing';
+  },
+);
 
-/** @always */
-export const staleLockRecoversToOwnedHost = (before: {
-  lockState: 'none' | 'own' | 'foreign_live' | 'foreign_dead' | 'corrupt';
-}) => {
-  if (startOutcome !== 'recovered') return true;
-  if (before.lockState === 'foreign_dead' || before.lockState === 'corrupt') {
-    return phase === 'active' && lockState === 'own' && descriptorPid === 1 && tokenState === 'valid';
-  }
-  return true;
-};
+export const staleLockRecoversToOwnedHost = TLA.always(
+  (before: { lockState: 'none' | 'own' | 'foreign_live' | 'foreign_dead' | 'corrupt' }) => {
+    if (startOutcome !== 'recovered') return true;
+    if (before.lockState === 'foreign_dead' || before.lockState === 'corrupt') {
+      return phase === 'active' && lockState === 'own' && descriptorPid === 1 && tokenState === 'valid';
+    }
+    return true;
+  },
+);
 
 export const webNeverStartsAgainstLiveLock = () => !(lockState === 'foreign_live' && phase === 'active');
 

@@ -21,7 +21,7 @@
  * expected-1 / expected-2 writes and deletes; 7 fixed literal wrapper
  * scenarios. No constraints or symmetry reductions.
  * Properties: positive version only when present; delete resets version;
- * `@always` version advances only on a successful put and never decreases on
+ * `TLA.always` version advances only on a successful put and never decreases on
  * conflicts/delete; delete status clears presence; wrapper scenarios hold
  * (get/list, delete existing/missing/conflict, delete hook cancellation,
  * invalid keys/expectedVersion validation).
@@ -32,7 +32,9 @@
  * error text.
  * @covers packages/coordination/src/store/state.ts packages/coordination/src/state-store.ts
  */
+
 import type { SqlDatabase, SqlRunResult } from '@dirijen/platform';
+import { TLA } from 'tla';
 import { createStateStore as createServiceStateStore } from '../src/state-store.ts';
 import { createStateStore as createSqlStateStore } from '../src/store/state.ts';
 import { CoordError, type CoordStateEntry, type ParticipantId } from '../src/types.ts';
@@ -40,13 +42,7 @@ import { CoordError, type CoordStateEntry, type ParticipantId } from '../src/typ
 type ExpectedVersion = 'unconditional' | 'create' | 'v1' | 'v2';
 type DeleteExpectation = 'none' | 'create' | 'v1' | 'v2';
 type LastStatus =
-  | 'none'
-  | 'put_ok'
-  | 'put_conflict'
-  | 'delete_deleted'
-  | 'delete_missing'
-  | 'delete_conflict'
-  | 'probe';
+  'none' | 'put_ok' | 'put_conflict' | 'delete_deleted' | 'delete_missing' | 'delete_conflict' | 'probe';
 type StateStoreCase =
   | 'get_and_list'
   | 'delete_existing'
@@ -401,17 +397,15 @@ export const checkStateStoreCase = async (id: StateStoreCase) => {
   probeHolds = await evaluate(id);
 };
 
-/** @always */
-export const versionNeverDecreases = (before: { exists: boolean; version: number }) => {
+export const versionNeverDecreases = TLA.always((before: { exists: boolean; version: number }) => {
   if (!exists) return true;
   return before.exists ? version >= before.version : version === 1;
-};
+});
 
-/** @always */
-export const successfulPutAdvancesVersion = (before: { exists: boolean; version: number }) => {
+export const successfulPutAdvancesVersion = TLA.always((before: { exists: boolean; version: number }) => {
   if (lastStatus !== 'put_ok') return true;
   return before.exists ? version > before.version : version === 1;
-};
+});
 
 export const positiveVersionOnlyWhenPresent = () => exists || version === 0;
 

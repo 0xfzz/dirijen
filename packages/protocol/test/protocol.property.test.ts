@@ -137,8 +137,8 @@ function makeMinimalDefinition(overrides: Partial<AdapterDefinition> = {}): Adap
   };
 }
 
-test('property: defineAdapter accepts valid slugs, rejects invalid ones, and enforces attention/capability defaults', () => {
-  fc.assert(
+test('property: defineAdapter accepts valid slugs, rejects invalid ones, and enforces attention/capability defaults', async () => {
+  await fc.assert(
     fc.property(
       validSlugArb,
       fc.boolean(),
@@ -175,7 +175,7 @@ test('property: defineAdapter accepts valid slugs, rejects invalid ones, and enf
     fcParams,
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(invalidSlugArb, (badId) => {
       assert.throws(
         () => defineAdapter(makeMinimalDefinition({ id: badId })),
@@ -216,10 +216,10 @@ test('property: defineAdapter accepts valid slugs, rejects invalid ones, and enf
   );
 });
 
-test('property: normalizeLaunchEnv handles undefined, maps, and KEY=VALUE lists with malformed entries', () => {
+test('property: normalizeLaunchEnv handles undefined, maps, and KEY=VALUE lists with malformed entries', async () => {
   assert.deepEqual(normalizeLaunchEnv(undefined), {});
 
-  fc.assert(
+  await fc.assert(
     fc.property(fc.dictionary(envKeyArb, envValArb, { maxKeys: 10 }), (rawRecord) => {
       const record = { ...rawRecord };
       const normalized = normalizeLaunchEnv(record);
@@ -232,7 +232,7 @@ test('property: normalizeLaunchEnv handles undefined, maps, and KEY=VALUE lists 
     fcParams,
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.array(
         fc.oneof(
@@ -357,10 +357,10 @@ test('property: withLaunchEnv is identity for empty env and overrides caller env
   );
 });
 
-test('property: mergeMcpStatus obeys source priority, fallback preservation, sorting, and defensive copying', () => {
+test('property: mergeMcpStatus obeys source priority, fallback preservation, sorting, and defensive copying', async () => {
   const priority: Record<McpServerSource, number> = { config: 1, session: 2, runtime: 3 };
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.array(fc.option(fc.array(mcpEntryArb, { maxLength: 8 }), { nil: undefined }), { maxLength: 5 }),
       (layers) => {
@@ -431,8 +431,8 @@ test('property: mergeMcpStatus obeys source priority, fallback preservation, sor
   assert.deepEqual(inputTools, ['read', 'write']);
 });
 
-test('property: isCommandName and validCommands reject empty or whitespace names', () => {
-  fc.assert(
+test('property: isCommandName and validCommands reject empty or whitespace names', async () => {
+  await fc.assert(
     fc.property(fc.string({ maxLength: 30 }), (name) => {
       const expected = name.length > 0 && !/\s/.test(name);
       assert.equal(isCommandName(name), expected);
@@ -440,7 +440,7 @@ test('property: isCommandName and validCommands reject empty or whitespace names
     fcParams,
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.array(
         fc.record({
@@ -459,7 +459,7 @@ test('property: isCommandName and validCommands reject empty or whitespace names
   );
 });
 
-test('property: toDirijenEvent flattens agent items and drops runtime items', () => {
+test('property: toDirijenEvent flattens agent items and drops runtime items', async () => {
   const agentEventArb: fc.Arbitrary<AgentEvent> = fc.oneof(
     fc.record({ type: fc.constant('text.delta' as const), text: fc.string({ maxLength: 20 }) }),
     fc.record({ type: fc.constant('turn.started' as const) }),
@@ -469,7 +469,7 @@ test('property: toDirijenEvent flattens agent items and drops runtime items', ()
     }),
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.nat({ max: 10_000 }),
       fc.nat({ max: 1_000_000 }),
@@ -517,8 +517,8 @@ test('property: toDirijenEvent flattens agent items and drops runtime items', ()
   );
 });
 
-test('property: state, attention option, and ID guards match exact domain vocabularies', () => {
-  fc.assert(
+test('property: state, attention option, and ID guards match exact domain vocabularies', async () => {
+  await fc.assert(
     fc.property(fc.anything(), (value) => {
       const expectedHarness =
         typeof value === 'string' && (HARNESS_STATES as readonly string[]).includes(value);
@@ -551,7 +551,7 @@ test('property: state, attention option, and ID guards match exact domain vocabu
   for (const s of REPORTED_STATES) assert.equal(isReportedState(s), true);
   for (const k of ATTENTION_OPTION_KINDS) assert.equal(toAttentionOptionKind(k), k);
 
-  fc.assert(
+  await fc.assert(
     fc.property(fc.string({ minLength: 1, maxLength: 20 }), (raw) => {
       assert.equal(asSessionId(raw), raw);
       assert.equal(asTurnId(raw), raw);
@@ -570,8 +570,8 @@ test('property: state, attention option, and ID guards match exact domain vocabu
   assert.ok(PERMISSION_MODE_IDS.length > 0);
 });
 
-test('property: DirijenError subclasses, assert, never, and assertNever preserve codes, names, and messages', () => {
-  fc.assert(
+test('property: DirijenError subclasses, assert, never, and assertNever preserve codes, names, and messages', async () => {
+  await fc.assert(
     fc.property(
       fc.string({ minLength: 1, maxLength: 20 }),
       fc.string({ minLength: 1, maxLength: 20 }),
@@ -654,7 +654,7 @@ test('property: DirijenError subclasses, assert, never, and assertNever preserve
   );
 });
 
-test('property: mergeToolActivity is monotonic and finalizeToolBlockActivity is idempotent', () => {
+test('property: mergeToolActivity is monotonic and finalizeToolBlockActivity is idempotent', async () => {
   const opArb = fc.constantFrom<ToolOperation>(...TOOL_OPERATIONS);
   const nonEmptyStr = fc.string({ minLength: 1, maxLength: 20 });
   const activityArb: fc.Arbitrary<ToolActivity> = fc.record(
@@ -682,7 +682,7 @@ test('property: mergeToolActivity is monotonic and finalizeToolBlockActivity is 
     { requiredKeys: ['operation'] },
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(activityArb, opArb, (base, patchOp) => {
       const mergedOther = mergeToolActivity(base, {
         operation: 'other',

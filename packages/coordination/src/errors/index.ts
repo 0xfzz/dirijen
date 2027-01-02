@@ -76,10 +76,7 @@ export class BrokerRpcError extends Data.TaggedError('BrokerRpcError')<{
 }> {}
 
 export type BrokerClientFailure =
-  | BrokerConnectError
-  | BrokerTimeoutError
-  | BrokerProtocolError
-  | BrokerRpcError;
+  BrokerConnectError | BrokerTimeoutError | BrokerProtocolError | BrokerRpcError;
 
 /** Convert a broker client failure to the stable public `CoordError` contract. */
 export function brokerFailureToCoordError(error: BrokerClientFailure): Error {

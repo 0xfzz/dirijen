@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { type AgentEvent, defineAdapter, type RunOptions } from '@dirijen/protocol/adapter';
 import { createDirijen } from '@dirijen/runtime';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { isSlashCommand, onBusyFor, withCompactCommand } from '../src/sessions/session/commands.ts';
 import { composeOutboundPrompt } from '../src/sessions/session/prompt-utils.ts';
 
@@ -86,8 +86,8 @@ test('commands go out verbatim, wait their turn, and compact is always listed', 
   }
 });
 
-test('context never comes before a command, and always before prose', () => {
-  fc.assert(
+test('context never comes before a command, and always before prose', async () => {
+  await fc.assert(
     fc.property(
       fc.stringMatching(/^[a-z][a-z0-9-]{0,8}$/),
       fc.string(),

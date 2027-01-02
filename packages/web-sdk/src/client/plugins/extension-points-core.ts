@@ -323,13 +323,7 @@ export function createSettingsSectionExtensionPoint(
 }
 
 export type CoordinationEventCategory =
-  | 'lifecycle'
-  | 'messages'
-  | 'attention'
-  | 'workspace'
-  | 'state'
-  | 'recipes'
-  | (string & {});
+  'lifecycle' | 'messages' | 'attention' | 'workspace' | 'state' | 'recipes' | (string & {});
 
 export interface CoordinationEventFormatterContext {
   readonly type: string;

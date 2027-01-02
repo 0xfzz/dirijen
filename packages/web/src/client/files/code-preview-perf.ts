@@ -63,8 +63,7 @@ export interface FindLinesResult {
 }
 
 export type JsonFormatResult =
-  | { readonly ok: true; readonly formatted: string }
-  | { readonly ok: false; readonly reason: string };
+  { readonly ok: true; readonly formatted: string } | { readonly ok: false; readonly reason: string };
 
 /** Measure line counts and ultra-long lines to select safe viewer defaults. */
 export function analyzeCodeText(text: string, lines: readonly string[]): CodeTextStats {

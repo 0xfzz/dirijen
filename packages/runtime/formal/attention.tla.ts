@@ -16,12 +16,7 @@
 type Phase = 'pending' | 'answered' | 'expired';
 type Outcome = 'accepted' | 'rejected' | 'cancelled';
 type AnswerResult =
-  | 'none'
-  | 'accepted'
-  | 'already_answered'
-  | 'expired'
-  | 'stale_generation'
-  | 'not_permitted';
+  'none' | 'accepted' | 'already_answered' | 'expired' | 'stale_generation' | 'not_permitted';
 
 let phase: Phase = 'pending';
 let generation: 1 | 2 = 1;

@@ -25,8 +25,8 @@ test('an apiVersion that is not a semver range fails validation, a real one pass
   }
 });
 
-test('isValidSemverRange never throws and agrees with validation on arbitrary text', () => {
-  fc.assert(
+test('isValidSemverRange never throws and agrees with validation on arbitrary text', async () => {
+  await fc.assert(
     fc.property(fc.string({ maxLength: 24 }), (text) => {
       const valid = isValidSemverRange(text);
       const problems = validatePluginManifest({ ...base, apiVersion: text });

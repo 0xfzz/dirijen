@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { satisfiesApiVersion } from '../src/plugins/lifecycle-types.ts';
 import { satisfiesSemverRange } from '../src/plugins/semver.ts';
 
@@ -41,7 +41,7 @@ test('R17 malformed numeric identifiers, versions and cross-line ranges are reje
   assert.equal(satisfiesApiVersion('1.2.3', 'not-semver'), true);
 });
 
-test('R17 prerelease range properties stay crash-free and never widen to other tuples', () => {
+test('R17 prerelease range properties stay crash-free and never widen to other tuples', async () => {
   const numericIdentifier = fc.integer({ min: 0, max: 20 });
   const prereleaseIdentifiers = fc.constantFrom('alpha', 'beta', 'rc', '0', '1', '10');
   const core = fc
@@ -51,7 +51,7 @@ test('R17 prerelease range properties stay crash-free and never widen to other t
     .array(prereleaseIdentifiers, { minLength: 1, maxLength: 3 })
     .map((parts) => parts.join('.'));
 
-  fc.assert(
+  await fc.assert(
     fc.property(core, prerelease, (stable, suffix) => {
       const version = `${stable}-${suffix}`;
       assert.equal(satisfiesSemverRange(version, version), true);

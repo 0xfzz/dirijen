@@ -26,11 +26,7 @@ import {
 export { createDefaultBoard, normalizeBoard } from './domain-normalize.ts';
 
 export type KanbanErrorCode =
-  | 'INVALID_INPUT'
-  | 'NOT_FOUND'
-  | 'VERSION_CONFLICT'
-  | 'LIMIT_EXCEEDED'
-  | 'CONFLICT';
+  'INVALID_INPUT' | 'NOT_FOUND' | 'VERSION_CONFLICT' | 'LIMIT_EXCEEDED' | 'CONFLICT';
 
 export type KanbanResult<T> =
   | { readonly ok: true; readonly value: T }

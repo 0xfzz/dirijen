@@ -22,6 +22,8 @@
  * spawn failure timing, send/control behavior (`exec-session.tla.ts`), Effect
  * runtime internals.
  */
+import { TLA } from 'tla';
+
 type Phase = 'idle' | 'config_acquired' | 'process_acquiring' | 'ready' | 'failed' | 'closed';
 
 let phase: Phase = 'idle';
@@ -88,16 +90,16 @@ export const handleOnlyAfterReady = () => !handleReturned || phase === 'ready' |
 export const processStopRequiresAcquisition = () => !processStopped || processAcquired;
 export const stagedRemoveRequiresAcquisition = () => !stagedRemoved || stagedAcquired;
 
-/** @always */
-export const failedOrClosedNeverReopens = (before: { phase: Phase }) =>
-  before.phase !== 'failed' && before.phase !== 'closed' ? true : phase === before.phase;
+export const failedOrClosedNeverReopens = TLA.always((before: { phase: Phase }) =>
+  before.phase !== 'failed' && before.phase !== 'closed' ? true : phase === before.phase,
+);
 
-/** @always */
-export const cleanupFlagsMonotonic = (before: { stagedRemoved: boolean; processStopped: boolean }) =>
-  (!before.stagedRemoved || stagedRemoved) && (!before.processStopped || processStopped);
+export const cleanupFlagsMonotonic = TLA.always(
+  (before: { stagedRemoved: boolean; processStopped: boolean }) =>
+    (!before.stagedRemoved || stagedRemoved) && (!before.processStopped || processStopped),
+);
 
-/** @always */
-export const phaseStepRules = (before: { phase: Phase }) => {
+export const phaseStepRules = TLA.always((before: { phase: Phase }) => {
   if (before.phase === 'idle') {
     return (
       phase === 'idle' || phase === 'config_acquired' || phase === 'process_acquiring' || phase === 'failed'
@@ -110,4 +112,4 @@ export const phaseStepRules = (before: { phase: Phase }) => {
     return phase === 'process_acquiring' || phase === 'ready' || phase === 'failed';
   if (before.phase === 'ready') return phase === 'ready' || phase === 'closed';
   return phase === before.phase;
-};
+});

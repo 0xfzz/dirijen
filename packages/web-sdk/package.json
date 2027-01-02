@@ -36,18 +36,19 @@
   "dependencies": {
     "@dirijen/platform": "workspace:^",
     "@dirijen/protocol": "workspace:^",
-    "@radix-ui/react-dropdown-menu": "^2.2.1",
-    "@radix-ui/react-scroll-area": "^1.4.0",
-    "@radix-ui/react-separator": "^1.2.0",
-    "@radix-ui/react-slot": "^1.5.0",
-    "@radix-ui/react-tooltip": "^1.4.1",
+    "@radix-ui/react-dropdown-menu": "^2.3.3",
+    "@radix-ui/react-scroll-area": "^1.4.7",
+    "@radix-ui/react-separator": "^1.2.6",
+    "@radix-ui/react-slot": "^1.5.6",
+    "@radix-ui/react-tooltip": "^1.5.3",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "tailwind-merge": "^3.7.0",
-    "valibot": "1.5.0"
+    "tailwind-merge": "^3.7.3",
+    "valibot": "1.6.0"
   },
   "devDependencies": {
-    "fast-check": "4.11.0",
+    "@radix-ui/utils": "0.0.8",
+    "fast-check": "5.0.1",
     "happy-dom": "21.0.4"
   },
   "peerDependencies": {

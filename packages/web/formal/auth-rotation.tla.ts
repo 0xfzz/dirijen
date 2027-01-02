@@ -22,6 +22,7 @@
  * bearer middleware, scrypt password check, SQL transaction/persist ordering,
  * `logout` (family delete by id/token hash).
  */
+import { TLA } from 'tla';
 import type { TokenDelivery } from '../src/server/auth/store.ts';
 
 type Time = 0 | 1 | 2 | 3;
@@ -195,8 +196,7 @@ const sameFamily = (a: Family | null, b: Family | null): boolean => {
   return true;
 };
 
-/** @always */
-export const rejectedRefreshLeavesFamilyUnchanged = (before: Time) => {
+export const rejectedRefreshLeavesFamilyUnchanged = TLA.always((before: Time) => {
   const prev = before as never as {
     family: Family | null;
     nextToken: number;
@@ -210,7 +210,7 @@ export const rejectedRefreshLeavesFamilyUnchanged = (before: Time) => {
     return true;
   }
   return sameFamily(prev.family, family) && prev.nextToken === nextToken && prev.rotations === rotations;
-};
+});
 
 export const loginCreatesConsistentFamily = () =>
   lastResult !== 'login_ok' ||

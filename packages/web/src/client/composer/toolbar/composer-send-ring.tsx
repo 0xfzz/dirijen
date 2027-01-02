@@ -9,13 +9,7 @@ import type { ReactNode } from 'react';
  * the number is on the model pill, state and labels on the wrapped button.
  */
 export type SendRingTone =
-  | 'idle'
-  | 'disabled'
-  | 'sending'
-  | 'uploading'
-  | 'critical'
-  | 'blocked'
-  | 'streaming';
+  'idle' | 'disabled' | 'sending' | 'uploading' | 'critical' | 'blocked' | 'streaming';
 
 const RING_GEOM = {
   compact: { size: 32, center: 16, radius: 14.5, dash: '3 2.5' },

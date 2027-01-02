@@ -18,11 +18,11 @@ import { fcParams } from './setup-fc.ts';
 
 const AGENT_DIGEST = LEGACY_BUILTIN_SKILL_HISTORICAL_SHA256['dirijen-agent'][0] ?? '';
 
-test('decideLegacySkillCleanup removes only safe allowlisted legacy copies and is idempotent', () => {
+test('decideLegacySkillCleanup removes only safe allowlisted legacy copies and is idempotent', async () => {
   const allowlist = legacySkillAllowlist();
   const nameArb = fc.constantFrom(...LEGACY_BUILTIN_SKILL_NAMES, 'user-skill', '', 'dirijen-other');
   const digestArb = fc.constantFrom<'allowed' | 'unknown' | 'none'>('allowed', 'unknown', 'none');
-  fc.assert(
+  await fc.assert(
     fc.property(
       nameArb,
       fc.boolean(),
@@ -106,7 +106,7 @@ test('decideLegacySkillCleanup removes only safe allowlisted legacy copies and i
   );
 });
 
-test('decideLegacyMcpCleanup only removes verified global legacy entries with a safe remover', () => {
+test('decideLegacyMcpCleanup only removes verified global legacy entries with a safe remover', async () => {
   const serverArb = fc.constantFrom('dirijen-recall', 'other-server');
   const scopeArb = fc.constantFrom<'user' | 'project' | 'local' | undefined>(
     'user',
@@ -122,7 +122,7 @@ test('decideLegacyMcpCleanup only removes verified global legacy entries with a 
   );
   const targetArb = fc.constantFrom<string | undefined>('dirijen recall', 'node server.js', undefined);
   const upToDateArb = fc.constantFrom<boolean | undefined>(true, false, undefined);
-  fc.assert(
+  await fc.assert(
     fc.property(
       serverArb,
       fc.boolean(),

@@ -27,6 +27,8 @@
  * `modes.set` / `forkMethod` parameter builders, `establishSession` Exit/Cause
  * unwrapping, and `resolveAcpArgv` / `sameLaunchArgs` pure helpers.
  */
+import { TLA } from 'tla';
+
 type Stage =
   | 'unset'
   | 'configured'
@@ -38,12 +40,7 @@ type Stage =
   | 'established';
 type FailureStage = 'none' | 'initialize' | 'open' | 'fork' | 'resume' | 'model' | 'effort' | 'mode';
 type FailureCode =
-  | 'none'
-  | 'ADAPTER_FAILED'
-  | 'ADAPTER_INVALID'
-  | 'INVALID_STATE'
-  | 'MODEL_UNSUPPORTED'
-  | 'MODEL_REJECTED';
+  'none' | 'ADAPTER_FAILED' | 'ADAPTER_INVALID' | 'INVALID_STATE' | 'MODEL_UNSUPPORTED' | 'MODEL_REJECTED';
 type LifecycleKind = 'none' | 'fork' | 'resume' | 'load' | 'new';
 type ModelReply = 'none' | 'with_options' | 'no_options' | 'error';
 type EffortLevel = 'no_choices' | 'empty_choices' | 'includes' | 'excludes';
@@ -703,35 +700,36 @@ export const fullSequenceCallsInOrder = () => {
   return true;
 };
 
-/** @always */
-export const stageAdvancesOneStepInOrder = (before: { stage: Stage; failed: boolean }) => {
+export const stageAdvancesOneStepInOrder = TLA.always((before: { stage: Stage; failed: boolean }) => {
   const beforeRank = stageRank(before.stage);
   const afterRank = stageRank(stage);
   if (before.stage === 'established' || before.failed || before.stage === 'unset') {
     return afterRank === beforeRank || afterRank === 1;
   }
   return afterRank === beforeRank || afterRank === beforeRank + 1;
-};
+});
 
-/** @always */
-export const failedRunIsTerminalUntilRestart = (before: { failed: boolean; stage: Stage }) => {
+export const failedRunIsTerminalUntilRestart = TLA.always((before: { failed: boolean; stage: Stage }) => {
   if (!before.failed) return true;
   if (failed) return stageRank(stage) === stageRank(before.stage);
   return !failed && stage === 'configured';
-};
+});
 
-/** @always */
-export const initializeCalledNeverClearsWithinRun = (before: { initializeCalled: boolean }) =>
-  !before.initializeCalled || initializeCalled || stage === 'configured';
+export const initializeCalledNeverClearsWithinRun = TLA.always(
+  (before: { initializeCalled: boolean }) =>
+    !before.initializeCalled || initializeCalled || stage === 'configured',
+);
 
-/** @always */
-export const modelCalledNeverClearsWithinRun = (before: { modelCalled: boolean }) =>
-  !before.modelCalled || modelCalled || stage === 'configured';
+export const modelCalledNeverClearsWithinRun = TLA.always(
+  (before: { modelCalled: boolean }) => !before.modelCalled || modelCalled || stage === 'configured',
+);
 
-/** @always */
-export const lifecycleKindNeverChangesWithinRun = (before: { lifecycleKind: LifecycleKind }) =>
-  before.lifecycleKind === 'none' || lifecycleKind === before.lifecycleKind || stage === 'configured';
+export const lifecycleKindNeverChangesWithinRun = TLA.always(
+  (before: { lifecycleKind: LifecycleKind }) =>
+    before.lifecycleKind === 'none' || lifecycleKind === before.lifecycleKind || stage === 'configured',
+);
 
-/** @always */
-export const effortUnsupportedNeverClearsWithinRun = (before: { effortUnsupported: boolean }) =>
-  !before.effortUnsupported || effortUnsupported || stage === 'configured';
+export const effortUnsupportedNeverClearsWithinRun = TLA.always(
+  (before: { effortUnsupported: boolean }) =>
+    !before.effortUnsupported || effortUnsupported || stage === 'configured',
+);
