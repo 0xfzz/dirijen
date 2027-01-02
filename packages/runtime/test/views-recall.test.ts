@@ -409,7 +409,7 @@ test('recall is on demand — prompts without mentions never inject prior sessio
   });
 });
 
-test('explicit session mention — generic question gets brief overview, focused question gets adaptive, instructions once', async () => {
+test('explicit session mention — pointer-only context is injected once without digest summary', async () => {
   let calls = 0;
   const outbound: string[] = [];
   const adapter = syntheticAdapter('adapter-a', {
@@ -447,11 +447,11 @@ test('explicit session mention — generic question gets brief overview, focused
       });
       const generic = outbound[1] ?? '';
       assert.ok(
-        generic.includes('finish: dashboard prototype shipped'),
-        'generic mention uses brief overview so conclusions outside the title query are visible',
+        !generic.includes('finish: dashboard prototype shipped'),
+        'prior-session digest summary is not injected into the prompt',
       );
-      assert.ok(generic.includes('\nbrief:\n'));
       assert.ok(generic.includes('REFERENCED SESSION'));
+      assert.ok(generic.includes(`Inspect: recall_view({sessionId: "${source.id}", view: "brief"}).`));
       assert.ok(!generic.includes('<dirijen_recall_instructions'));
       assert.ok(generic.includes('dirijen read ID --view full --lines S-E'));
 
@@ -465,8 +465,9 @@ test('explicit session mention — generic question gets brief overview, focused
         ],
       });
       const focused = outbound[2] ?? '';
-      assert.ok(focused.includes('adaptive (query:'));
-      assert.ok(focused.includes('dashboard prototype shipped'));
+      assert.ok(!focused.includes('adaptive (query:'));
+      assert.ok(!focused.includes('dashboard prototype shipped'));
+      assert.ok(focused.includes(`Inspect: recall_view({sessionId: "${source.id}", view: "brief"}).`));
       assert.ok(
         !focused.includes('<dirijen_recall_instructions'),
         'default recall prompts never inject the capability instruction block',
@@ -477,7 +478,9 @@ test('explicit session mention — generic question gets brief overview, focused
         context: [{ sessionId: source.id, view: 'transposed', query: 'prototype' }],
       });
       const explicitView = outbound[3] ?? '';
-      assert.match(explicitView, /^transposed \(query: .+\):$/m);
+      assert.ok(explicitView.includes('REFERENCED SESSION'));
+      assert.ok(explicitView.includes(`Inspect: recall_view({sessionId: "${source.id}", view: "brief"}).`));
+      assert.ok(!explicitView.includes('(query:'));
     },
     { adapter },
   );
@@ -578,8 +581,9 @@ test('steered follow-up injects recalled/mentioned context and annotates the ste
       assert.equal(steered.length, 1, 'the adapter received the steer');
       const outbound = steered[0] ?? '';
       assert.ok(outbound.includes('<dirijen_recalled_sessions'), 'steer carries recalled context');
-      assert.ok(outbound.includes('finish: dashboard prototype shipped'));
+      assert.ok(!outbound.includes('finish: dashboard prototype shipped'));
       assert.ok(outbound.includes('REFERENCED SESSION'));
+      assert.ok(outbound.includes('Inspect: recall_view('));
       assert.ok(outbound.includes(question));
 
       releaseHold?.();
@@ -756,7 +760,8 @@ test('explicit session mention — slow native transcript succeeds beyond defaul
         ],
       });
       assert.ok(turnSlow.text.includes('<dirijen_recalled_sessions'), turnSlow.text);
-      assert.ok(turnSlow.text.includes('finish: slow native answer ready'), turnSlow.text);
+      assert.ok(!turnSlow.text.includes('finish: slow native answer ready'), turnSlow.text);
+      assert.ok(turnSlow.text.includes('Inspect: recall_view('), turnSlow.text);
       assert.ok(turnSlow.text.includes('native="native-slow"'), turnSlow.text);
 
       const turnEmpty = await dirijen.sessions.prompt(current.id, 'Empty native session what is this', {

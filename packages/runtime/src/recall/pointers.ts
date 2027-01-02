@@ -7,6 +7,7 @@ import type { CompiledTranscript } from '../views/ir.ts';
 import { pointerForNode } from '../views/pointers.ts';
 import {
   type RecallInstructions,
+  type ResolvedRecallInstructions,
   renderCommandForSession,
   resolveRecallInstructions,
 } from './instructions.ts';
@@ -63,6 +64,23 @@ export function pointerForSnippet(
   };
 }
 
+/** Pointer-only session body: metadata plus how to inspect the transcript. */
+export function renderSessionPointerBody(
+  resolved: ResolvedRecallInstructions,
+  sessionId: string,
+  title?: string,
+  options: { readonly explicit?: boolean; readonly includeCli?: boolean } = {},
+): string[] {
+  const lines: string[] = [];
+  if (title !== undefined) lines.push(`title: ${escapeUntrusted(title)}`);
+  if (options.explicit === true) lines.push('REFERENCED SESSION');
+  const safeId = escapeUntrusted(sessionId);
+  const inspect = `${resolved.viewTool}({sessionId: "${safeId}", view: "brief"})`;
+  const cli = renderCommandForSession(resolved.briefCommand, safeId);
+  lines.push(`Inspect: ${options.includeCli === true ? `${inspect} or run \`${cli}\`` : inspect}.`);
+  return lines;
+}
+
 export function buildExplicitFallbackContext(
   getSession: (id: string) => Session | undefined,
   refs: readonly PromptContextReference[],
@@ -89,15 +107,12 @@ export function buildExplicitFallbackContext(
     if (date !== undefined) sessionAttrs['date'] = date;
     if (cwd !== undefined) sessionAttrs['cwd'] = cwd;
     if (nativeId !== null) sessionAttrs['native'] = nativeId;
-    const lines: string[] = [];
-    if (title !== undefined) lines.push(`title: ${escapeUntrusted(title)}`);
-    lines.push('REFERENCED SESSION');
-    lines.push(
-      `Inspect: ${resolved.viewTool}({sessionId: "${escapeUntrusted(ref.sessionId)}", view: "brief"}) or run \`${renderCommandForSession(resolved.briefCommand, escapeUntrusted(ref.sessionId))}\`.`,
-    );
     createDirijenCustomBlock(block, 'session', {
       attributes: sessionAttrs,
-      body: lines.join('\n'),
+      body: renderSessionPointerBody(resolved, ref.sessionId, title, {
+        explicit: true,
+        includeCli: true,
+      }).join('\n'),
     });
   }
   if (block.children.length === 0) return undefined;

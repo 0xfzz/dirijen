@@ -13,7 +13,7 @@ import {
   renderRecallTemplate,
   resolveRecallInstructions,
 } from './instructions.ts';
-import { escapeUntrusted } from './query.ts';
+import { renderSessionPointerBody } from './pointers.ts';
 import type { GatherResult } from './types.ts';
 
 function escapeAttribute(value: string): string {
@@ -49,11 +49,7 @@ export function capabilityInstructions(scope: RecallScope, instructions?: Recall
   return block.render();
 }
 
-export function buildContext(
-  gathered: GatherResult,
-  redactor: Redactor = DEFAULT_REDACTOR,
-  instructions?: RecallInstructions,
-): string {
+export function buildContext(gathered: GatherResult, instructions?: RecallInstructions): string {
   const resolved = resolveRecallInstructions(instructions);
   const hasExplicit = gathered.references.some((item) => item.explicit === true);
   const note = hasExplicit ? resolved.notes.explicit : resolved.notes.general;
@@ -61,18 +57,6 @@ export function buildContext(
   for (const item of gathered.references) {
     const date = new Date(item.reference.updatedAt).toISOString().slice(0, 10);
     const title = trimmedTitle(item.reference.title ?? item.session.title);
-    const viewLabel = item.reference.view;
-    const querySuffix =
-      viewLabel === 'adaptive' || viewLabel === 'transposed'
-        ? ` (query: ${escapeUntrusted(redactor.redact(gathered.query).text)})`
-        : '';
-    const lines: string[] = [];
-    if (title !== undefined) lines.push(`title: ${escapeUntrusted(title)}`);
-    if (item.explicit === true) lines.push('REFERENCED SESSION');
-    lines.push(`${viewLabel}${querySuffix}:`);
-    for (const line of item.markdown.split('\n')) {
-      lines.push(line === '' ? '' : `  ${line}`);
-    }
     const sessionAttrs: Record<string, string> = {
       id: item.reference.sessionId,
       adapter: item.reference.adapterId,
@@ -82,7 +66,9 @@ export function buildContext(
     if (item.session.nativeId !== null) sessionAttrs['native'] = item.session.nativeId;
     createDirijenCustomBlock(block, 'session', {
       attributes: sessionAttrs,
-      body: lines.join('\n'),
+      body: renderSessionPointerBody(resolved, item.reference.sessionId, title, {
+        explicit: item.explicit === true,
+      }).join('\n'),
     });
   }
   return block.render();

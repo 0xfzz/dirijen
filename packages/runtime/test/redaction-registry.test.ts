@@ -179,7 +179,7 @@ function sessionOf(id: string): Session {
 
 test('recall runtime threads the injected redactor through views, previews, and prompt recall', async () => {
   const redactor = createRedactor([HOST_TOKEN_RULE]);
-  const session = sessionOf('ses_recall');
+  const session = { ...sessionOf('ses_recall'), title: 'hosttok_TITLE12345' };
   const messages: Message[] = [
     {
       id: 'm1',
@@ -226,8 +226,10 @@ test('recall runtime threads the injected redactor through views, previews, and 
     opts: { timeoutMs: 5_000 },
     explicitContext: [{ sessionId: session.id, view: 'full' }],
   });
-  assert.ok(outcome.context?.includes(REDACTED));
+  assert.ok(outcome.context?.includes(`Inspect: recall_view({sessionId: "${session.id}", view: "brief"}).`));
+  assert.ok(outcome.context?.includes('title: [REDACTED]'));
   assert.ok(!outcome.context?.includes('hosttok_ABCDEFGH123'));
+  assert.ok(!outcome.context?.includes('hosttok_TITLE12345'));
 });
 
 test('createDirijen redactor option threads through views, digests, and search snippets', async () => {
