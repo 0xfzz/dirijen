@@ -150,12 +150,14 @@ test('property: unknown flags reject with an error naming the flag and command',
         .string({ minLength: 1, maxLength: 20, unit: 'binary' })
         .map((suffix) => `bogus-${suffix.replaceAll('-', '_')}`),
       (name) => {
+        // `--name=value` splits at the first `=`, so that part is the flag.
+        const flag = `--${name}`.split('=', 1)[0] as string;
         assert.throws(
           () => parseArgs(['recall', 'q', `--${name}=value`]),
-          new RegExp(`unknown flag '--${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}' for 'dirijen recall'`),
+          new RegExp(`unknown flag '${flag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}' for 'dirijen recall'`),
         );
       },
     ),
-    fcParams,
+    { ...fcParams, examples: [['bogus-=\u0000']] },
   );
 });

@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import type { AgentAdapter, AgentEvent, McpServerSpec, RunOptions, SessionLaunch } from '@dirijen/protocol';
 import { isRecord } from '@dirijen/protocol';
 import { defineAdapter } from '@dirijen/protocol/adapter';
+import { buildPlugin } from '@dirijen/web-sdk/dev';
 import { type Running, startServer } from '../server.ts';
 import { type Booted, createTestSession } from './helpers.ts';
 
@@ -431,6 +432,9 @@ const KANBAN_PLUGIN_DIR = join(
 );
 
 test('kanban workspace plugin works end-to-end across loopback MCP bridge and global HTTP API', async () => {
+  // The manifest points at `dist/`, which a fresh checkout does not have.
+  const built = await buildPlugin({ root: KANBAN_PLUGIN_DIR });
+  assert.equal(built.ok, true, built.error);
   const dir = await mkdtemp(join(tmpdir(), 'dirijen-kanban-bridge-test-'));
   const stateDir = join(dir, 'state');
   const homeDir = join(dir, 'home');
