@@ -75,7 +75,7 @@
     "knip": "6.59.0",
     "oxlint": "1.100.0",
     "oxlint-tsgolint": "7.1.2000",
-    "tla": "0.0.37",
+    "tla": "3.0.0",
     "typescript": "7.1.2"
   }
 }

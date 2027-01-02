@@ -28,6 +28,6 @@
   "devDependencies": {
     "@dirijen/runtime": "workspace:^",
     "fast-check": "5.0.1",
-    "tla": "0.0.37"
+    "tla": "3.0.0"
   }
 }

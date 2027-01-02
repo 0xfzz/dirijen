@@ -76,7 +76,7 @@
     "happy-dom": "21.0.4",
     "oxc-minify": "0.165.1",
     "tailwindcss": "^4.3.5",
-    "tla": "0.0.37",
+    "tla": "3.0.0",
     "typescript": "7.1.2"
   }
 }
