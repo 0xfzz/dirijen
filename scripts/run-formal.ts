@@ -20,6 +20,12 @@
  *   (`tla-ts calls <name> ... with ...`) while still exiting 0; the runner
  *   fails the model on either because a passing run would silently prove less.
  *
+ * Each model ends in one verdict (`lib/formal-verdict.ts`): holds, violated,
+ * invalid, or inconclusive when it ran out of time or memory. Inconclusive is
+ * never a pass; `--allow-inconclusive` only stops it from failing the exit code.
+ * `--timeout=<seconds>` (or DIRIJEN_FORMAL_TIMEOUT_SECONDS) bounds one model,
+ * and DIRIJEN_FORMAL_BUDGET_SECONDS bounds the whole run.
+ *
  * Models are checked in a bounded pool; each model's TLC checker can itself
  * auto-select multiple workers for larger generated programs (TLA-ts 0.0.23
  * picks 2 for large models). A few object-state models pin `-workers 1`, and
@@ -27,21 +33,55 @@
  * one worker. Set DIRIJEN_FORMAL_JOBS to override model concurrency.
  * Node 26 must be on PATH for the `tla` binary's shebang.
  * Optional arguments are literal repo files/directories; unknown selections fail.
+ * `--affected` keeps only the models that the changes since `--since=<ref>`
+ * (default: the main branch) can touch (`lib/formal-affected.ts`).
  */
-import { spawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { spawn, spawnSync } from 'node:child_process';
+import { appendFile, mkdtemp, rm } from 'node:fs/promises';
 import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { affectedModels, changesSince } from './lib/formal-affected.ts';
 import {
   listFormalModels,
   parseFormalShard,
   selectFormalModels,
   shardFormalModels,
 } from './lib/formal-model-selection.ts';
+import {
+  isFailure,
+  judgeRun,
+  type ModelResult,
+  type ModelRun,
+  reportLines,
+  reportMarkdown,
+} from './lib/formal-verdict.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TLA_BIN = join(ROOT, 'node_modules', '.bin', process.platform === 'win32' ? 'tla.cmd' : 'tla');
+const MIN_NODE_MAJOR = 26;
+const DEFAULT_TIMEOUT_SECONDS = 600;
+
+const flags = process.argv.slice(2).filter((arg) => arg.startsWith('--'));
+const selectors = process.argv.slice(2).filter((arg) => !arg.startsWith('--'));
+const unknownFlag = flags.find(
+  (flag) => !/^(--allow-inconclusive|--affected|--since=.+|--timeout=\d+)$/.test(flag),
+);
+if (unknownFlag !== undefined) {
+  console.error(`formal: unknown option ${unknownFlag}`);
+  process.exit(1);
+}
+const allowInconclusive = flags.includes('--allow-inconclusive');
+
+// `tla` runs on whichever `node` is first on PATH, and an older one fails every
+// model with an unrelated-looking error.
+const nodeVersion = spawnSync('node', ['--version'], { encoding: 'utf8' }).stdout?.trim() ?? '';
+if (!(Number(/^v(\d+)/.exec(nodeVersion)?.[1]) >= MIN_NODE_MAJOR)) {
+  console.error(
+    `formal: Node ${MIN_NODE_MAJOR} or newer is needed (found ${nodeVersion || 'none'}). Put it first on PATH.`,
+  );
+  process.exit(1);
+}
 
 const resolvePositiveIntEnv = (name: string): number | undefined => {
   const raw = process.env[name];
@@ -64,22 +104,48 @@ const resolveConcurrency = (): number => {
 };
 
 const forcedWorkers = resolvePositiveIntEnv('DIRIJEN_FORMAL_WORKERS');
-const allSelected = selectFormalModels(await listFormalModels(ROOT), process.argv.slice(2), ROOT);
+const timeoutFlag = flags.findLast((flag) => flag.startsWith('--timeout='))?.slice('--timeout='.length);
+const timeoutSeconds =
+  resolvePositiveIntEnv('DIRIJEN_FORMAL_TIMEOUT_SECONDS') ?? Number(timeoutFlag ?? DEFAULT_TIMEOUT_SECONDS);
+const budgetSeconds = resolvePositiveIntEnv('DIRIJEN_FORMAL_BUDGET_SECONDS');
+const deadline = budgetSeconds === undefined ? undefined : Date.now() + budgetSeconds * 1000;
+/** Keep the models the changes can touch; with nothing to compare against, keep them all. */
+const onlyAffected = (selected: readonly string[]): readonly string[] => {
+  if (!flags.includes('--affected')) return selected;
+  const since = flags.find((flag) => flag.startsWith('--since='))?.slice('--since='.length);
+  const changes = changesSince(ROOT, since);
+  if (changes === undefined || changes.checkerChanged) {
+    console.log(
+      `formal: checking every model (${changes ? 'the checker changed' : 'no base to compare with'})`,
+    );
+    return selected;
+  }
+  const names = selected.map((file) => relative(ROOT, file).replaceAll('\\', '/'));
+  const affected = new Set(affectedModels(ROOT, names, changes.files));
+  console.log(
+    `formal: ${affected.size} of ${names.length} model(s) affected by ${changes.files.length} changed file(s) since ${changes.base.slice(0, 9)}`,
+  );
+  return selected.filter((_, index) => affected.has(names[index] ?? ''));
+};
+
+const allSelected = selectFormalModels(await listFormalModels(ROOT), selectors, ROOT);
 if (allSelected.length === 0) {
   console.error('formal: no packages/*/formal/*.tla.ts or plugins/*/formal/*.tla.ts models found');
   process.exit(1);
 }
+const wanted = onlyAffected(allSelected);
 const rawShard = process.env['DIRIJEN_FORMAL_SHARD'];
 const shard = rawShard !== undefined && rawShard.trim() !== '' ? parseFormalShard(rawShard) : undefined;
-const models = shard === undefined ? allSelected : shardFormalModels(allSelected, shard);
+const models = shard === undefined ? wanted : shardFormalModels(wanted, shard);
 if (models.length === 0) {
+  if (flags.includes('--affected')) process.exit(0);
   console.error(`formal: shard ${shard?.index}/${shard?.total} matched no models`);
   process.exit(1);
 }
 const concurrency = Math.min(resolveConcurrency(), models.length);
 console.log(
   `formal: checking ${models.length} model(s)` +
-    (shard !== undefined ? ` (shard ${shard.index}/${shard.total} of ${allSelected.length})` : '') +
+    (shard !== undefined ? ` (shard ${shard.index}/${shard.total} of ${wanted.length})` : '') +
     ` with concurrency=${concurrency}` +
     (forcedWorkers !== undefined ? `, workers=${forcedWorkers}` : ''),
 );
@@ -99,12 +165,28 @@ const SINGLE_WORKER_SUFFIXES = [
 
 const unitRoot = await mkdtemp(join(tmpdir(), 'dirijen-tla-units-'));
 
-interface TlaResult {
-  readonly status: number;
-  readonly stdout: string;
-  readonly stderr: string;
+interface TlaResult extends ModelRun {
   readonly launchError?: string;
 }
+
+/** `tla` may start its own processes, so a stop takes down the whole group. */
+const killTree = (child: ReturnType<typeof spawn>, signal: NodeJS.Signals): void => {
+  if (process.platform !== 'win32' && child.pid !== undefined) {
+    try {
+      process.kill(-child.pid, signal);
+      return;
+    } catch {
+      // The group is already gone.
+    }
+  }
+  child.kill(signal);
+};
+
+/** Seconds one attempt may take: the per-model limit, cut short by the run budget. */
+const attemptSeconds = (): number =>
+  deadline === undefined
+    ? timeoutSeconds
+    : Math.max(1, Math.min(timeoutSeconds, Math.ceil((deadline - Date.now()) / 1000)));
 
 const activeChildren = new Set<ReturnType<typeof spawn>>();
 let terminating = false;
@@ -113,7 +195,7 @@ let signalExitCode = 0;
 const handleSignal = (code: number): void => {
   terminating = true;
   signalExitCode = code;
-  for (const child of activeChildren) child.kill('SIGTERM');
+  for (const child of activeChildren) killTree(child, 'SIGTERM');
 };
 process.once('SIGINT', () => handleSignal(130));
 process.once('SIGTERM', () => handleSignal(143));
@@ -135,7 +217,14 @@ const runTla = async (file: string, extraArgs: readonly string[], heapMb?: numbe
         cwd: ROOT,
         env,
         stdio: ['ignore', 'pipe', 'pipe'],
+        detached: process.platform !== 'win32',
       });
+      const limit = attemptSeconds();
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        killTree(child, 'SIGKILL');
+      }, limit * 1000);
       activeChildren.add(child);
       let stdout = '';
       let stderr = '';
@@ -151,9 +240,17 @@ const runTla = async (file: string, extraArgs: readonly string[], heapMb?: numbe
       child.on('error', (error) => {
         launchError = error.message;
       });
-      child.on('close', (code) => {
+      child.on('close', (code, signal) => {
+        clearTimeout(timer);
         activeChildren.delete(child);
-        resolve({ status: code ?? 1, stdout, stderr, ...(launchError ? { launchError } : {}) });
+        resolve({
+          status: code,
+          signal,
+          stdout,
+          stderr,
+          ...(timedOut ? { timedOutAfterSeconds: limit } : {}),
+          ...(launchError ? { launchError } : {}),
+        });
       });
     });
   } finally {
@@ -161,147 +258,21 @@ const runTla = async (file: string, extraArgs: readonly string[], heapMb?: numbe
   }
 };
 
-const outputLines = (stdout: string, stderr: string): string[] => `${stdout}\n${stderr}`.split(/\r?\n/);
-
-const isParallelWorkerFailure = (stdout: string, stderr: string, status: number): boolean =>
+const isParallelWorkerFailure = ({ status, stdout, stderr }: TlaResult): boolean =>
   status === 255 && `${stdout}\n${stderr}`.includes('TlaError');
 
 /** TLA-ts rejects programs larger than its heap-derived spec budget; retry with a larger heap. */
-const isHeapLimitFailure = (stdout: string, stderr: string, status: number): boolean =>
+const isHeapLimitFailure = ({ status, stdout, stderr }: TlaResult): boolean =>
   status !== 0 &&
   /TlaTypeScriptError:.*--max-old-space-size flag gives it a larger heap/s.test(`${stdout}\n${stderr}`);
 
-/**
- * TLA-ts exits 0 even when it skipped an exported function it could not call
- * (docs: Limits / Types and bounds). A skipped action means the states behind
- * it were never visited, so a "passing" run silently proves less. Detect the
- * documented notice lines and the end-of-run summary instead of accepting a
- * partial check.
- */
-const skippedExports = (stdout: string, stderr: string): number => {
-  const lines = outputLines(stdout, stderr);
-  const explicit = lines.filter((line) => /^tla-ts (?:calls|renders) no /.test(line)).length;
-  const summary = /^tla-ts checks (\d+) of the (\d+) functions/m.exec(`${stdout}\n${stderr}`);
-  const omitted = summary === null ? 0 : Math.max(0, Number(summary[2]) - Number(summary[1]));
-  return Math.max(explicit, omitted);
-};
-
-/**
- * Documented narrowed-bound notices look like:
- *   tla-ts calls run with callbacks as tables of their first argument; arrays up to length 2
- *   tla-ts calls rejectedRefreshLeavesFamilyUnchanged with arrays up to length 3; numbers in Family as -1..1
- * Lines that also report calls limited to literal call sites are scope limits in
- * the same family. Do not match normal TLC output or the skipped-export lines.
- */
-const narrowedBoundNotices = (stdout: string, stderr: string): string[] =>
-  outputLines(stdout, stderr).filter((line) => {
-    if (!/^tla-ts (?:calls|renders) /.test(line)) return false;
-    if (/^tla-ts (?:calls|renders) no /.test(line)) return false;
-    // Narrowed bounds use the documented `..., with <assumptions>` suffix;
-    // literal-call-only scope notices are also scope limits. A plain signature
-    // note (`by ...`) is informational and must not fail the model.
-    if (line.includes(' with ')) return true;
-    return line.includes(" only on the program's own literal calls");
-  });
-
-interface FrameSummary {
-  readonly variables: readonly string[];
-  readonly hasAction: boolean;
-  readonly hasAssertion: boolean;
-}
-
-/**
- * Parse TLA-ts's official `-frame` output instead of guessing model structure
- * with source regexes. `VARIABLES` must list state variables (excluding the
- * internal GuardedSet sentinel), `Next` must contain an action, and the config
- * must check at least one invariant, temporal property, or check. TLA-ts lists
- * pure checks (checks that read no state) as `ASSUME <name>` in the generated
- * frame module, so those count too.
- */
-const parseFrame = (stdout: string): FrameSummary | undefined => {
-  const lines = stdout.split(/\r?\n/);
-  const start = lines.indexOf('---- MODULE Frame ----');
-  if (start === -1) return undefined;
-  const end = lines.findIndex((line, index) => index > start && line === '====');
-  if (end === -1) return undefined;
-  const frame = lines.slice(start + 1, end);
-
-  const variablesLine = frame.find((line) => line.startsWith('VARIABLES '));
-  const variables =
-    variablesLine === undefined
-      ? []
-      : variablesLine
-          .slice('VARIABLES '.length)
-          .split(',')
-          .map((name) => name.trim())
-          .filter((name) => name !== '' && name !== 'GuardedSet');
-
-  const nextStart = frame.findIndex((line) => line.startsWith('Next =='));
-  let hasAction = false;
-  if (nextStart !== -1) {
-    const specStart = frame.findIndex((line, index) => index > nextStart && line.startsWith('Spec =='));
-    const nextLines = frame.slice(nextStart + 1, specStart === -1 ? undefined : specStart);
-    const nextBody = [frame[nextStart].slice('Next =='.length), ...nextLines].join('\n').trim();
-    hasAction = nextBody !== '' && nextBody !== 'FALSE';
-  }
-
-  const assertionSections = new Set(['INVARIANTS', 'PROPERTIES', 'POSTCONDITIONS']);
-  let section: string | undefined;
-  let hasAssertion = frame.some(
-    (line) => line.startsWith('ASSUME ') && line.slice('ASSUME '.length).trim() !== '',
-  );
-  for (const line of lines.slice(end + 1)) {
-    if (line.startsWith('TLC2 Version') || line.startsWith('Parsing file ')) break;
-    const trimmed = line.trim();
-    if (trimmed === '') continue;
-    if (
-      trimmed === 'INVARIANTS' ||
-      trimmed === 'PROPERTIES' ||
-      trimmed === 'CONSTRAINTS' ||
-      trimmed === 'ACTION_CONSTRAINTS' ||
-      trimmed === 'VIEW' ||
-      trimmed === 'POSTCONDITIONS'
-    ) {
-      section = trimmed;
-      continue;
-    }
-    if (trimmed.startsWith('ASSUME ')) {
-      if (trimmed.slice('ASSUME '.length).trim() !== '') hasAssertion = true;
-      section = undefined;
-      continue;
-    }
-    if (trimmed.startsWith('SPECIFICATION ') || trimmed.startsWith('CHECK_DEADLOCK ')) {
-      section = undefined;
-      continue;
-    }
-    if (section !== undefined && assertionSections.has(section)) hasAssertion = true;
-  }
-
-  return { variables, hasAction, hasAssertion };
-};
-
-const validateModelStructure = (stdout: string): string[] => {
-  const frame = parseFrame(stdout);
-  if (frame === undefined) return ['missing TLA-ts -frame output'];
-  const problems: string[] = [];
-  if (frame.variables.length === 0) problems.push('VARIABLES is empty (model has no state variables)');
-  if (!frame.hasAction) problems.push('Next has no action');
-  if (!frame.hasAssertion) problems.push('no invariant, temporal property, or check is exported');
-  return problems;
-};
-
 let nextModel = 0;
-let checkedCount = 0;
-let firstFailure = 0;
-let failedCount = 0;
-let narrowedCount = 0;
-let skippedCount = 0;
 let launchFailed = false;
+let firstFailureStatus = 0;
+const results: ModelResult[] = [];
 
-const checkModel = async (file: string): Promise<void> => {
-  if (terminating) return;
-  checkedCount += 1;
-  const label = relative(ROOT, file);
+/** Run one model, retrying the two known TLA-ts limits; `undefined` when `tla` did not start. */
+const runModel = async (file: string, label: string): Promise<TlaResult | undefined> => {
   const pinned = forcedWorkers === 1 || SINGLE_WORKER_SUFFIXES.some((suffix) => file.endsWith(suffix));
   const workerArgs = pinned
     ? ['-workers', '1']
@@ -309,71 +280,40 @@ const checkModel = async (file: string): Promise<void> => {
       ? ['-workers', String(forcedWorkers)]
       : [];
   let result = await runTla(file, workerArgs);
-  if (terminating) return;
-  if (result.launchError !== undefined) {
-    console.error(`formal: failed to launch tla: ${result.launchError}`);
-    launchFailed = true;
-    failedCount += 1;
-    if (firstFailure === 0) firstFailure = 1;
-    return;
-  }
-  if (!pinned && isParallelWorkerFailure(result.stdout, result.stderr, result.status)) {
+  if (result.launchError === undefined && !pinned && isParallelWorkerFailure(result) && !terminating) {
     console.log(`formal: retrying ${label} with -workers 1 after TLA-ts TlaError`);
     result = await runTla(file, ['-workers', '1']);
-    if (terminating) return;
-    if (result.launchError !== undefined) {
-      console.error(`formal: failed to launch tla: ${result.launchError}`);
-      launchFailed = true;
-      failedCount += 1;
-      if (firstFailure === 0) firstFailure = 1;
-      return;
-    }
   }
-  if (isHeapLimitFailure(result.stdout, result.stderr, result.status)) {
+  if (result.launchError === undefined && isHeapLimitFailure(result) && !terminating) {
     console.log(`formal: retrying ${label} with --max-old-space-size=4096 after TLA-ts spec-size heap limit`);
     result = await runTla(file, pinned ? ['-workers', '1'] : [], 4096);
-    if (terminating) return;
-    if (result.launchError !== undefined) {
-      console.error(`formal: failed to launch tla: ${result.launchError}`);
-      launchFailed = true;
-      failedCount += 1;
-      if (firstFailure === 0) firstFailure = 1;
-      return;
-    }
   }
+  if (result.launchError === undefined) return result;
+  console.error(`formal: failed to launch tla: ${result.launchError}`);
+  launchFailed = true;
+  return undefined;
+};
+
+const checkModel = async (file: string): Promise<void> => {
+  if (terminating) return;
+  const label = relative(ROOT, file);
+  if (deadline !== undefined && Date.now() >= deadline) {
+    const reasons = [`not run: the time budget of ${budgetSeconds} s was used up`];
+    results.push({ model: label, seconds: 0, verdict: 'inconclusive', reasons, narrowed: 0, skipped: 0 });
+    return;
+  }
+  const started = Date.now();
+  const result = await runModel(file, label);
+  if (result === undefined || terminating) return;
   // Emit each model's output as one block so concurrent runs do not interleave.
   process.stdout.write(`Checking ${label}\n${result.stdout}`);
   if (result.stderr !== '') process.stderr.write(result.stderr);
 
-  let failed = false;
-  if (result.status !== 0) {
-    failed = true;
-    if (firstFailure === 0) firstFailure = result.status;
-  }
-  for (const notice of narrowedBoundNotices(result.stdout, result.stderr)) {
-    narrowedCount += 1;
-    failed = true;
-    if (firstFailure === 0) firstFailure = 1;
-    console.error(`formal: ${label} narrowed bounds: ${notice}`);
-  }
-  const skipped = skippedExports(result.stdout, result.stderr);
-  if (skipped > 0) {
-    skippedCount += skipped;
-    failed = true;
-    if (firstFailure === 0) firstFailure = 1;
-    console.error(
-      `formal: ${label} skipped ${skipped} exported function(s) it could not bound; give every action a finite parameter type or exclude it from the model`,
-    );
-  }
-  if (result.status === 0) {
-    const structureProblems = validateModelStructure(result.stdout);
-    if (structureProblems.length > 0) {
-      failed = true;
-      if (firstFailure === 0) firstFailure = 1;
-      console.error(`formal: ${label} invalid model structure: ${structureProblems.join('; ')}`);
-    }
-  }
-  if (failed) failedCount += 1;
+  const judgement = judgeRun(result);
+  results.push({ model: label, seconds: (Date.now() - started) / 1000, ...judgement });
+  if (judgement.verdict === 'holds') return;
+  console.error(`formal: ${label} ${judgement.verdict}: ${judgement.reasons.join('; ')}`);
+  if (isFailure(judgement) && firstFailureStatus === 0) firstFailureStatus = result.status || 1;
 };
 
 const workerLoop = async (): Promise<void> => {
@@ -392,9 +332,25 @@ try {
   await rm(unitRoot, { recursive: true, force: true }).catch(() => {});
 }
 
+/** Exit code for a finished run; an unfinished model fails it unless allowed. */
+const exitCode = (): number => {
+  if (launchFailed) return 1;
+  if (firstFailureStatus !== 0) return firstFailureStatus;
+  const unfinished = results.some((result) => result.verdict === 'inconclusive');
+  return unfinished && !allowInconclusive ? 1 : 0;
+};
+
 if (!terminating) {
-  console.log(
-    `formal: checked ${checkedCount} models; ${failedCount} failed; ${narrowedCount} narrowed-bound notice(s); ${skippedCount} skipped exported function(s)`,
-  );
+  results.sort((a, b) => a.model.localeCompare(b.model));
+  for (const line of reportLines(results)) console.log(line);
+  if (process.env['GITHUB_ACTIONS'] === 'true') {
+    for (const result of results) {
+      if (result.verdict === 'holds') continue;
+      const level = isFailure(result) ? 'error' : 'warning';
+      console.log(`::${level} file=${result.model}::${result.verdict}: ${result.reasons[0]}`);
+    }
+  }
+  const summaryFile = process.env['GITHUB_STEP_SUMMARY'];
+  if (summaryFile) await appendFile(summaryFile, reportMarkdown(results));
 }
-process.exitCode = signalExitCode !== 0 ? signalExitCode : firstFailure;
+process.exitCode = signalExitCode !== 0 ? signalExitCode : exitCode();

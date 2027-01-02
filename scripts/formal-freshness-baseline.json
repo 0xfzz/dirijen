@@ -1,0 +1,419 @@
+{
+  "packages/acp/formal/contract.tla.ts": {
+    "packages/acp/src/errors.ts": "9c9c9a6605f7",
+    "packages/acp/src/index.ts": "c1c817444fa0",
+    "packages/acp/src/spec.ts": "e3b0c44298fc"
+  },
+  "packages/acp/formal/define.tla.ts": {
+    "packages/acp/src/define.ts": "7946e16a282f"
+  },
+  "packages/acp/formal/handshake.tla.ts": {
+    "packages/acp/src/transport/handshake.ts": "7b041af2ccc2"
+  },
+  "packages/acp/formal/helpers.tla.ts": {
+    "packages/acp/src/transport.ts": "e24e632714c9",
+    "packages/acp/src/transport/handshake.ts": "7b041af2ccc2",
+    "packages/acp/src/transport/turn.ts": "d66db4b9daad"
+  },
+  "packages/acp/formal/inbound.tla.ts": {
+    "packages/acp/src/transport/inbound.ts": "abd5be3f66ef"
+  },
+  "packages/acp/formal/models.tla.ts": {
+    "packages/acp/src/models.ts": "32b853b26ca4"
+  },
+  "packages/acp/formal/process.tla.ts": {
+    "packages/acp/src/transport/turn.ts": "d66db4b9daad"
+  },
+  "packages/acp/formal/protocol.tla.ts": {
+    "packages/acp/src/transport/protocol.ts": "26d458de3006"
+  },
+  "packages/acp/formal/rpc.tla.ts": {
+    "packages/acp/src/transport/rpc.ts": "34fd274aa0bd"
+  },
+  "packages/acp/formal/run.tla.ts": {
+    "packages/acp/src/transport.ts": "e24e632714c9"
+  },
+  "packages/acp/formal/session-controls.tla.ts": {
+    "packages/acp/src/session.ts": "b8025414ff6f"
+  },
+  "packages/acp/formal/session.tla.ts": {
+    "packages/acp/src/session.ts": "b8025414ff6f"
+  },
+  "packages/acp/formal/turn.tla.ts": {
+    "packages/acp/src/transport/turn.ts": "d66db4b9daad"
+  },
+  "packages/acp/formal/updates.tla.ts": {
+    "packages/acp/src/transport/updates.ts": "02f3e0118827"
+  },
+  "packages/acp/formal/wait-for-event.tla.ts": {
+    "packages/acp/src/transport/turn.ts": "d66db4b9daad"
+  },
+  "packages/adapter-agy/formal/adapter.tla.ts": {
+    "packages/adapter-agy/src/agy-mcp.ts": "8a03c2149fcc",
+    "packages/adapter-agy/src/agy-quota.ts": "f2b314b2a86a",
+    "packages/adapter-agy/src/agy-sessions-pure.ts": "1c2baf0f59bb",
+    "packages/adapter-agy/src/agy-sessions.ts": "7832e4c67de4",
+    "packages/adapter-agy/src/agy.ts": "f0e103419065",
+    "packages/adapter-agy/src/index.ts": "b3cd9358cee1"
+  },
+  "packages/adapter-agy/formal/history.tla.ts": {
+    "packages/adapter-agy/src/agy-history.ts": "4e4a1c71e0bc"
+  },
+  "packages/adapter-agy/formal/rules.tla.ts": {
+    "packages/adapter-agy/src/agy-quota.ts": "f2b314b2a86a"
+  },
+  "packages/adapter-claude/formal/adapter.tla.ts": {
+    "packages/adapter-claude/src/claude-history.ts": "87879cda4f29",
+    "packages/adapter-claude/src/claude-mcp.ts": "3e0ee0b7e9b6",
+    "packages/adapter-claude/src/claude-quota.ts": "f5d554bd0a59",
+    "packages/adapter-claude/src/claude-sessions.ts": "46731a0e2da5",
+    "packages/adapter-claude/src/claude.ts": "f6478e1a0ae0",
+    "packages/adapter-claude/src/index.ts": "88df9ed220a6"
+  },
+  "packages/adapter-claude/formal/mcp.tla.ts": {
+    "packages/adapter-claude/src/claude-mcp.ts": "3e0ee0b7e9b6"
+  },
+  "packages/adapter-claude/formal/spec.tla.ts": {
+    "packages/adapter-claude/src/claude.ts": "f6478e1a0ae0",
+    "packages/adapter-claude/src/index.ts": "88df9ed220a6"
+  },
+  "packages/adapter-codex/formal/app-server-exit.tla.ts": {
+    "packages/adapter-codex/src/app-server-session.ts": "33e6574c9a0c"
+  },
+  "packages/adapter-codex/formal/app-server-session.tla.ts": {
+    "packages/adapter-codex/src/app-server-session.ts": "33e6574c9a0c"
+  },
+  "packages/adapter-codex/formal/factory.tla.ts": {
+    "packages/adapter-codex/src/app-server.ts": "e9bc8f5eda99",
+    "packages/adapter-codex/src/codex.ts": "12436d60b5d5",
+    "packages/adapter-codex/src/index.ts": "432f776ee826"
+  },
+  "packages/adapter-codex/formal/mcp.tla.ts": {
+    "packages/adapter-codex/src/codex-mcp.ts": "c8b35b44023e"
+  },
+  "packages/adapter-codex/formal/rpc-client.tla.ts": {
+    "packages/adapter-codex/src/rpc.ts": "9aa74c67a089"
+  },
+  "packages/adapter-codex/formal/rules.tla.ts": {
+    "packages/adapter-codex/src/app-server-events.ts": "0e6c6513cf3a"
+  },
+  "packages/adapter-codex/formal/session-open.tla.ts": {
+    "packages/adapter-codex/src/app-server-session.ts": "33e6574c9a0c"
+  },
+  "packages/adapter-codex/formal/session-runtime.tla.ts": {
+    "packages/adapter-codex/src/app-server-session.ts": "33e6574c9a0c",
+    "packages/adapter-codex/src/app-server.ts": "e9bc8f5eda99",
+    "packages/adapter-codex/src/codex-history.ts": "39269df0971b",
+    "packages/adapter-codex/src/codex-mcp.ts": "c8b35b44023e"
+  },
+  "packages/adapter-codex/formal/spec.tla.ts": {
+    "packages/adapter-codex/src/codex.ts": "12436d60b5d5"
+  },
+  "packages/adapter-commandcode/formal/commands.tla.ts": {
+    "packages/adapter-commandcode/src/commandcode-commands.ts": "3d658097a663",
+    "packages/adapter-commandcode/src/descriptor.ts": "47bb7edbb6ab"
+  },
+  "packages/adapter-commandcode/formal/models.tla.ts": {
+    "packages/adapter-commandcode/src/commandcode-models.ts": "6312a256e535",
+    "packages/adapter-commandcode/src/commandcode.ts": "f91e6e777416",
+    "packages/adapter-commandcode/src/descriptor.ts": "47bb7edbb6ab"
+  },
+  "packages/adapter-commandcode/formal/rules.tla.ts": {
+    "packages/adapter-commandcode/src/commandcode.ts": "f91e6e777416"
+  },
+  "packages/adapter-commandcode/formal/sessions.tla.ts": {
+    "packages/adapter-commandcode/src/commandcode-sessions.ts": "22666a4c0ebb",
+    "packages/adapter-commandcode/src/commandcode-transcript.ts": "88e75a1ee1fe",
+    "packages/adapter-commandcode/src/descriptor.ts": "47bb7edbb6ab"
+  },
+  "packages/adapter-commandcode/formal/spec.tla.ts": {
+    "packages/adapter-commandcode/src/commandcode-frames.ts": "3efdf96182fe",
+    "packages/adapter-commandcode/src/commandcode.ts": "f91e6e777416",
+    "packages/adapter-commandcode/src/descriptor.ts": "47bb7edbb6ab",
+    "packages/adapter-commandcode/src/index.ts": "c3c9eaac7189"
+  },
+  "packages/adapter-commandcode/formal/subagents.tla.ts": {
+    "packages/adapter-commandcode/src/commandcode-frames.ts": "3efdf96182fe",
+    "packages/adapter-commandcode/src/commandcode-subagents.ts": "4f399d18de71"
+  },
+  "packages/adapter-commandcode/formal/tasks.tla.ts": {
+    "packages/adapter-commandcode/src/commandcode-frames.ts": "3efdf96182fe",
+    "packages/adapter-commandcode/src/commandcode-tasks.ts": "9eee25a38607"
+  },
+  "packages/adapter-opencode/formal/acp-spec.tla.ts": {
+    "packages/adapter-opencode/src/opencode-acp.ts": "1db67d8786e6"
+  },
+  "packages/adapter-opencode/formal/commands.tla.ts": {
+    "packages/adapter-opencode/src/opencode.ts": "f82750a873cf"
+  },
+  "packages/adapter-opencode/formal/factory.tla.ts": {
+    "packages/adapter-opencode/src/index.ts": "25ed731f4ad3"
+  },
+  "packages/adapter-opencode/formal/history.tla.ts": {
+    "packages/adapter-opencode/src/opencode-history.ts": "f8f9ebf52661"
+  },
+  "packages/adapter-opencode/formal/mcp.tla.ts": {
+    "packages/adapter-opencode/src/opencode-mcp.ts": "8fe5d3ec7809"
+  },
+  "packages/adapter-opencode/formal/rules.tla.ts": {
+    "packages/adapter-opencode/src/opencode-acp.ts": "1db67d8786e6"
+  },
+  "packages/adapter-opencode/formal/session.tla.ts": {
+    "packages/acp/src/session.ts": "b8025414ff6f",
+    "packages/adapter-opencode/src/opencode-acp.ts": "1db67d8786e6"
+  },
+  "packages/adapter-opencode/formal/sessions.tla.ts": {
+    "packages/adapter-opencode/src/opencode-sessions.ts": "4577ea5e1718"
+  },
+  "packages/adapter-opencode/formal/spec.tla.ts": {
+    "packages/adapter-opencode/src/opencode.ts": "f82750a873cf"
+  },
+  "packages/adapter-pi/formal/adapter.tla.ts": {
+    "packages/adapter-pi/src/descriptor.ts": "4028859ee4f3",
+    "packages/adapter-pi/src/index.ts": "f24c9b46f398",
+    "packages/adapter-pi/src/pi.ts": "9fb77d570fa5"
+  },
+  "packages/adapter-pi/formal/attachments.tla.ts": {
+    "packages/adapter-pi/src/descriptor.ts": "4028859ee4f3",
+    "packages/adapter-pi/src/pi-attachments.ts": "e09f17d67145"
+  },
+  "packages/adapter-pi/formal/events.tla.ts": {
+    "packages/adapter-pi/src/pi-events.ts": "a9d22b2c8377"
+  },
+  "packages/adapter-pi/formal/history.tla.ts": {
+    "packages/adapter-pi/src/pi-history.ts": "2f7fc5548cf0"
+  },
+  "packages/adapter-pi/formal/mcp.tla.ts": {
+    "packages/adapter-pi/src/descriptor.ts": "4028859ee4f3",
+    "packages/adapter-pi/src/pi-mcp.ts": "8f05facb08ec"
+  },
+  "packages/adapter-pi/formal/models.tla.ts": {
+    "packages/adapter-pi/src/pi-models.ts": "0811741fd7ff"
+  },
+  "packages/adapter-pi/formal/probe.tla.ts": {
+    "packages/adapter-pi/src/descriptor.ts": "4028859ee4f3",
+    "packages/adapter-pi/src/pi-probe.ts": "0b61e2861257"
+  },
+  "packages/adapter-pi/formal/rpc.tla.ts": {
+    "packages/adapter-pi/src/rpc.ts": "b7a65bfe5437"
+  },
+  "packages/adapter-pi/formal/run.tla.ts": {
+    "packages/adapter-pi/src/pi.ts": "9fb77d570fa5"
+  },
+  "packages/adapter-pi/formal/session-exit.tla.ts": {
+    "packages/adapter-pi/src/pi-session.ts": "5fe36a788882"
+  },
+  "packages/adapter-pi/formal/session-open.tla.ts": {
+    "packages/adapter-pi/src/pi-session-setup.ts": "83ecc13c8717",
+    "packages/adapter-pi/src/pi-session.ts": "5fe36a788882"
+  },
+  "packages/adapter-pi/formal/session-turns.tla.ts": {
+    "packages/adapter-pi/src/pi-session.ts": "5fe36a788882"
+  },
+  "packages/adapter-pi/formal/sessions.tla.ts": {
+    "packages/adapter-pi/src/descriptor.ts": "4028859ee4f3",
+    "packages/adapter-pi/src/pi-sessions.ts": "e60bee6d09bc"
+  },
+  "packages/adapter-pi/formal/ui.tla.ts": {
+    "packages/adapter-pi/src/pi-ui.ts": "1c5080518ce7"
+  },
+  "packages/cli/formal/args.tla.ts": {
+    "packages/cli/src/cli/args.ts": "fca504099a6e"
+  },
+  "packages/cli/formal/dirijen-mcp.tla.ts": {
+    "packages/cli/src/mcp/agent.ts": "65e00a0aca9e",
+    "packages/cli/src/mcp/bridge-client.ts": "157a063b0113",
+    "packages/cli/src/mcp/index.ts": "f742551b5789",
+    "packages/cli/src/mcp/plugin.ts": "f14b20c8b85e",
+    "packages/cli/src/mcp/protocol.ts": "8f735d5c046b",
+    "packages/cli/src/mcp/server.ts": "76f9fb595930",
+    "packages/cli/src/mcp/skills.ts": "e2b7ed1e5fb9",
+    "packages/cli/src/recall-mcp.ts": "9c8a8fe45596"
+  },
+  "packages/cli/formal/recall-mcp.tla.ts": {
+    "packages/cli/src/recall-mcp.ts": "9c8a8fe45596"
+  },
+  "packages/cli/formal/run-once.tla.ts": {
+    "packages/cli/src/run-once.ts": "11b91ab44260"
+  },
+  "packages/coordination/formal/attention-bridge.tla.ts": {
+    "packages/coordination/src/attention.ts": "bda4ddcdac4b",
+    "packages/coordination/src/watch/handlers.ts": "49bbfb71d6ef"
+  },
+  "packages/coordination/formal/host.tla.ts": {
+    "packages/coordination/src/host.ts": "e9abe0680799"
+  },
+  "packages/coordination/formal/journal-wait.tla.ts": {
+    "packages/coordination/src/journal.ts": "cfbdd77184e0"
+  },
+  "packages/coordination/formal/mailbox.tla.ts": {
+    "packages/coordination/src/mailbox.ts": "2443b7c972e9",
+    "packages/coordination/src/store/messages.ts": "e83d05919306"
+  },
+  "packages/coordination/formal/parent-wake.tla.ts": {
+    "packages/coordination/src/parent-wake.ts": "13ec2bed507d"
+  },
+  "packages/coordination/formal/runs.tla.ts": {
+    "packages/coordination/src/runs.ts": "95877bcf996d"
+  },
+  "packages/coordination/formal/store-lifecycle.tla.ts": {
+    "packages/coordination/src/store.ts": "b251c1b6c57b"
+  },
+  "packages/coordination/formal/workspace-integrate.tla.ts": {
+    "packages/coordination/src/integrate/workspace.ts": "4c5a02e94592",
+    "packages/coordination/src/lock/repository-lock.ts": "71a2ba07e481",
+    "packages/coordination/src/workspace.ts": "6dc6db5b493e"
+  },
+  "packages/exec/formal/adapter-loader.tla.ts": {
+    "packages/exec/src/adapter-loader.ts": "ecaf5c1fb347"
+  },
+  "packages/exec/formal/compile-rules.tla.ts": {
+    "packages/exec/src/adapters/common/rules.ts": "6f94910b8cef"
+  },
+  "packages/exec/formal/contract.tla.ts": {
+    "packages/exec/src/adapters/common.ts": "bac7c3f0dd04",
+    "packages/exec/src/errors.ts": "9df425bf9ace",
+    "packages/exec/src/index.ts": "de6c12f4685f",
+    "packages/exec/src/spec.ts": "e3b0c44298fc"
+  },
+  "packages/exec/formal/exec-adapter.tla.ts": {
+    "packages/exec/src/adapters/exec.ts": "34f2ee687097"
+  },
+  "packages/exec/formal/exec-process.tla.ts": {
+    "packages/exec/src/transport/exec-process.ts": "4ecf937bc44d"
+  },
+  "packages/exec/formal/exec-session-close.tla.ts": {
+    "packages/exec/src/adapters/exec-session.ts": "95224f3a5f11"
+  },
+  "packages/exec/formal/exec-session-open.tla.ts": {
+    "packages/exec/src/adapters/exec-session.ts": "95224f3a5f11"
+  },
+  "packages/exec/formal/exec-session.tla.ts": {
+    "packages/exec/src/adapters/exec-session.ts": "95224f3a5f11"
+  },
+  "packages/exec/formal/replay.tla.ts": {
+    "packages/exec/src/adapters/replay.ts": "f8ba4979693c"
+  },
+  "packages/exec/formal/run-exec.tla.ts": {
+    "packages/exec/src/transport/exec.ts": "88c9ce319c4a"
+  },
+  "packages/exec/formal/spawn-exec.tla.ts": {
+    "packages/exec/src/transport/spawn-exec.ts": "9652e647871a"
+  },
+  "packages/harness-kit/formal/core-cli-runner.tla.ts": {
+    "packages/harness-kit/src/transport/json-rpc-stdio.ts": "4a15c40c88cd"
+  },
+  "packages/harness-kit/formal/event-queue.tla.ts": {
+    "packages/harness-kit/src/transport/event-queue.ts": "346bcc18de31"
+  },
+  "packages/harness-kit/formal/json-rpc-stdio.tla.ts": {
+    "packages/harness-kit/src/transport/json-rpc-registry.ts": "f3642c945566",
+    "packages/harness-kit/src/transport/stdio-process.ts": "86afd6fd3b13"
+  },
+  "packages/harness-kit/formal/probe.tla.ts": {
+    "packages/harness-kit/src/common/probe.ts": "4d79b4ab849a"
+  },
+  "packages/harness-kit/formal/stdio-process.tla.ts": {
+    "packages/harness-kit/src/transport/stdio-process.ts": "86afd6fd3b13"
+  },
+  "packages/platform/formal/atomic-write.tla.ts": {
+    "packages/platform/src/atomic-write.ts": "d8ca33a3d11e"
+  },
+  "packages/platform/formal/json-file.tla.ts": {
+    "packages/platform/src/json-file.ts": "544a466c3262"
+  },
+  "packages/platform/formal/lock-registry.tla.ts": {
+    "packages/platform/src/ctx/process-info.ts": "253c0e7e0102",
+    "packages/runtime/src/store/lock.ts": "288f948799d0"
+  },
+  "packages/platform/formal/module-loader.tla.ts": {
+    "packages/platform/src/module-loader.ts": "01b41193cd0c"
+  },
+  "packages/platform/formal/pkgcore-platform-spawn.tla.ts": {
+    "packages/platform/src/ctx/process.ts": "984cb12cb9f6"
+  },
+  "packages/runtime/formal/attention.tla.ts": {
+    "packages/runtime/src/attention.ts": "ef9aa068578c"
+  },
+  "packages/runtime/formal/bus.tla.ts": {
+    "packages/runtime/src/bus.ts": "a2e72a8f3186"
+  },
+  "packages/runtime/formal/lock.tla.ts": {
+    "packages/runtime/src/store/lock.ts": "288f948799d0"
+  },
+  "packages/runtime/formal/runtime-composition.tla.ts": {
+    "packages/runtime/src/facade.ts": "b7dd8c645353",
+    "packages/runtime/src/runtime.ts": "8ed4af1b5ef6"
+  },
+  "packages/runtime/formal/session-contracts.tla.ts": {
+    "packages/runtime/src/sessions/session/contracts.ts": "e3b0c44298fc"
+  },
+  "packages/runtime/formal/session-skill-preload.tla.ts": {
+    "packages/runtime/src/sessions/session/skill-preload.ts": "a021f4b40cd6",
+    "packages/runtime/src/sessions/session/turn.ts": "7033ad169670",
+    "packages/runtime/src/sessions/sessions.ts": "00fcf3febeec",
+    "packages/runtime/src/skills/registry.ts": "97d9fc0e2022"
+  },
+  "packages/runtime/formal/store-lifecycle.tla.ts": {
+    "packages/runtime/src/store.ts": "b60b941605cc",
+    "packages/runtime/src/store/load.ts": "9d43a7634849",
+    "packages/runtime/src/store/queries.ts": "3541258a2753",
+    "packages/runtime/src/store/statements.ts": "0f51c315ac91"
+  },
+  "packages/runtime/formal/store-migrate.tla.ts": {
+    "packages/runtime/src/store-migrate.ts": "5d4af000ef7c"
+  },
+  "packages/web/formal/auth-prune.tla.ts": {
+    "packages/web/src/server/auth.ts": "951e3f209d22"
+  },
+  "packages/web/formal/auth-rotation.tla.ts": {
+    "packages/web/src/server/auth.ts": "951e3f209d22",
+    "packages/web/src/server/auth/store.ts": "df386e704542"
+  },
+  "packages/web/formal/auth-store.tla.ts": {
+    "packages/web/src/server/auth.ts": "951e3f209d22",
+    "packages/web/src/server/auth/store.ts": "df386e704542"
+  },
+  "packages/web/formal/dirijen-tool-bridge.tla.ts": {
+    "packages/coordination/src/mcp-bridge/agent-dispatch.ts": "468e5f2f7b77",
+    "packages/coordination/src/mcp-bridge/bridge.ts": "08dda5669547",
+    "packages/coordination/src/mcp-bridge/skill-context.ts": "026766116a5a",
+    "packages/coordination/src/participant.ts": "a57afede4438"
+  },
+  "packages/web/formal/events-stream.tla.ts": {
+    "packages/web/src/server/routes/events.ts": "65dd28c09c13"
+  },
+  "packages/web/formal/harness-manager.tla.ts": {
+    "packages/web/src/server/harnesses/manager/shared.ts": "c134d4773d79",
+    "packages/web/src/server/harnesses/manager/state.ts": "2ab58782031f"
+  },
+  "packages/web/formal/server-auth-crypto-routes.tla.ts": {
+    "packages/web/src/server/auth/crypto.ts": "1c618dcc0f1c",
+    "packages/web/src/server/routes/auth.ts": "c3cdff62c62b"
+  },
+  "packages/web/formal/server-client-state.tla.ts": {
+    "packages/web/src/server/client-state.ts": "0ca97587d80f",
+    "packages/web/src/server/routes/bootstrap.ts": "05b7cf357128",
+    "packages/web/src/server/routes/server-info.ts": "16a31e721fcc"
+  },
+  "packages/web/formal/server-git.tla.ts": {
+    "packages/web/src/server/git/git-panel.ts": "54d228adb686",
+    "packages/web/src/server/git/git-worktree.ts": "be5edf1331f7",
+    "packages/web/src/server/routes/session-git.ts": "fadb2664ad6e"
+  },
+  "packages/web/formal/server-host-resources.tla.ts": {
+    "packages/web/src/server/plugins/host-resources.ts": "d9e60332689e"
+  },
+  "packages/web/formal/server-wire-static.tla.ts": {
+    "packages/web/src/server/static.ts": "6edb10abe798",
+    "packages/web/src/server/wire.ts": "4160d3782350"
+  },
+  "packages/web/formal/state-import.tla.ts": {
+    "packages/web/src/server/state/sqlite-db.ts": "cbdee822868f",
+    "packages/web/src/server/state/store.ts": "14faf5531680"
+  },
+  "packages/web/formal/state-store.tla.ts": {
+    "packages/web/src/server/state/sqlite-db.ts": "cbdee822868f",
+    "packages/web/src/server/state/store.ts": "14faf5531680"
+  }
+}

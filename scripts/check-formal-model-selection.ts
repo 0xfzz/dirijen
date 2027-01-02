@@ -1,8 +1,18 @@
 import assert from 'node:assert/strict';
-import { resolve } from 'node:path';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import fc from 'fast-check';
+import { affectedModels, citedSources } from './lib/formal-affected.ts';
 import { parseFormalShard, selectFormalModels, shardFormalModels } from './lib/formal-model-selection.ts';
+import {
+  judgeRun,
+  type ModelResult,
+  type ModelRun,
+  reportLines,
+  reportMarkdown,
+} from './lib/formal-verdict.ts';
 
 const models = [
   '/workspace/packages/a/formal/a.tla.ts',
@@ -71,4 +81,129 @@ test('formal sharding partitions all models evenly without overlap', () => {
   assert.throws(() => parseFormalShard('0/4'), /1 <= index <= total/);
   assert.throws(() => parseFormalShard('5/4'), /1 <= index <= total/);
   assert.throws(() => parseFormalShard('abc'), /<index>\/<total>/);
+});
+
+const FRAME = ['---- MODULE Frame ----', 'VARIABLES n', 'Next == step', '====', 'INVARIANTS', '  small'].join(
+  '\n',
+);
+
+const run = (over: Partial<ModelRun> = {}): ModelRun => ({
+  status: 0,
+  signal: null,
+  stdout: FRAME,
+  stderr: '',
+  ...over,
+});
+
+test('a finished run holds, and a broken rule is violated', () => {
+  assert.equal(judgeRun(run()).verdict, 'holds');
+  assert.equal(judgeRun(run({ status: 12 })).verdict, 'violated');
+  // The trace was printed before the process was stopped.
+  const traced = run({ status: null, signal: 'SIGKILL', stderr: 'Error: Invariant small is violated.' });
+  assert.equal(judgeRun(traced).verdict, 'violated');
+});
+
+test('a run that ran out of time or memory is inconclusive, with the reason', () => {
+  const cases: ReadonlyArray<readonly [Partial<ModelRun>, RegExp]> = [
+    [{ status: null, signal: 'SIGKILL', timedOutAfterSeconds: 120 }, /time limit of 120 s/],
+    [{ status: null, signal: 'SIGKILL' }, /killed by SIGKILL/],
+    [{ status: 137 }, /exit status 137/],
+    [{ status: 1, stderr: 'FATAL: JavaScript heap out of memory' }, /out of memory/],
+  ];
+  for (const [over, reason] of cases) {
+    const judged = judgeRun(run(over));
+    assert.equal(judged.verdict, 'inconclusive');
+    assert.match(judged.reasons.join(), reason);
+  }
+});
+
+test('a model that cannot load, skips an export, or narrows a bound is invalid', () => {
+  assert.equal(judgeRun(run({ status: 75 })).verdict, 'invalid');
+  assert.equal(judgeRun(run({ stdout: `tla-ts calls no step\n${FRAME}` })).verdict, 'invalid');
+  const narrowed = run({ timedOutAfterSeconds: 5, stdout: 'tla-ts calls step with numbers as 0..1' });
+  assert.equal(judgeRun(narrowed).verdict, 'invalid');
+  assert.equal(judgeRun(run({ stdout: '' })).verdict, 'invalid');
+});
+
+test('a run that was cut off is never reported as holding', () => {
+  fc.assert(
+    fc.property(
+      fc.record({
+        status: fc.option(fc.integer({ min: 0, max: 255 })),
+        signal: fc.option(fc.constantFrom('SIGKILL', 'SIGTERM', 'SIGABRT')),
+        stdout: fc.constantFrom('', FRAME),
+        stderr: fc.string(),
+      }),
+      fc.option(fc.integer({ min: 1, max: 600 }), { nil: undefined }),
+      (base, seconds) => {
+        const cut = seconds !== undefined || base.status === null;
+        const judged = judgeRun({
+          ...base,
+          ...(seconds === undefined ? {} : { timedOutAfterSeconds: seconds }),
+        });
+        if (cut) assert.notEqual(judged.verdict, 'holds');
+      },
+    ),
+    { numRuns: 300 },
+  );
+});
+
+test('the report names what broke and what did not finish', () => {
+  const results: ModelResult[] = [
+    { model: 'a.tla.ts', seconds: 1, ...judgeRun(run()) },
+    { model: 'b.tla.ts', seconds: 9, ...judgeRun(run({ status: 12 })) },
+    { model: 'c.tla.ts', seconds: 5, ...judgeRun(run({ status: 137 })) },
+  ];
+  const text = reportLines(results).join('\n');
+  assert.match(text, /3 model\(s\): 1 hold, 1 violated, 0 invalid, 1 inconclusive \(not passed\)/);
+  assert.match(text, /checked 3 models; 1 failed; 1 inconclusive/);
+  assert.match(reportMarkdown(results), /\| inconclusive \| `c\.tla\.ts` \|/);
+  assert.doesNotMatch(reportMarkdown(results), /\| holds \|/);
+});
+
+/** A tiny repository: one model that imports, one that only cites its source. */
+async function fixtureRepo(): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), 'dirijen-formal-affected-'));
+  const files: Record<string, string> = {
+    'packages/demo/src/a.ts': "export * from './b.ts';\n",
+    'packages/demo/src/b.ts': 'export const b = 1;\n',
+    'packages/demo/src/copied.ts': 'export const copied = 1;\n',
+    'packages/demo/src/shape.ts': "export type Shape = 'a' | 'b';\n",
+    'packages/demo/formal/direct.tla.ts':
+      "import type { Shape } from '../src/shape.ts';\nimport { b } from '../src/a.ts';\nimport { gone } from '../src/gone.ts';\nexport const x: Shape | number = b + gone;\n",
+    'packages/demo/formal/mirror.tla.ts':
+      '/** MODELED — a copy of `src/copied.ts`. */\nexport const y = 1;\n',
+  };
+  for (const [path, content] of Object.entries(files)) {
+    await mkdir(dirname(join(root, path)), { recursive: true });
+    await writeFile(join(root, path), content);
+  }
+  return root;
+}
+
+const DIRECT = 'packages/demo/formal/direct.tla.ts';
+const MIRROR = 'packages/demo/formal/mirror.tla.ts';
+
+test('a change selects the models that import it, its types, or a file they cite', async () => {
+  const root = await fixtureRepo();
+  try {
+    const pick = (...changed: string[]) => affectedModels(root, [DIRECT, MIRROR], changed);
+    assert.deepEqual(pick('packages/demo/src/b.ts'), [DIRECT]);
+    assert.deepEqual(pick('packages/demo/src/shape.ts'), [DIRECT]);
+    assert.deepEqual(pick('packages/demo/src/gone.ts'), [DIRECT]);
+    assert.deepEqual(pick('packages/demo/src/copied.ts'), [MIRROR]);
+    assert.deepEqual(pick(MIRROR), [MIRROR]);
+    assert.deepEqual(pick('packages/demo/README.md'), []);
+    assert.deepEqual(pick('scripts/run-formal.ts'), [DIRECT, MIRROR]);
+    assert.deepEqual(
+      citedSources(MIRROR, "// see src/copied.ts and packages/other/src/x.tsx\nconst f = 'src/fixture.ts';"),
+      ['packages/demo/src/copied.ts', 'packages/other/src/x.tsx'],
+    );
+    assert.deepEqual(citedSources(MIRROR, '/**\n * mirrors src/ui/{one,\n * two}.tsx\n */'), [
+      'packages/demo/src/ui/one.tsx',
+      'packages/demo/src/ui/two.tsx',
+    ]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

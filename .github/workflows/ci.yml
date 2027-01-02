@@ -28,18 +28,21 @@ jobs:
         run: bun scripts/check-commit-msg.ts --range ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
       - run: bun run verify
 
+  # Only the models this change can touch; `formal-nightly.yml` runs all of them.
+  # A broken or unloadable model fails the job. One that runs out of time or
+  # memory is listed as inconclusive and does not.
   formal:
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       DIRIJEN_FORMAL_JOBS: '4'
       DIRIJEN_FORMAL_WORKERS: '1'
-      DIRIJEN_FORMAL_SHARD: ${{ matrix.shard }}/4
+      # Stop starting models in time to report what did not run.
+      DIRIJEN_FORMAL_BUDGET_SECONDS: '720'
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '26'
@@ -47,7 +50,10 @@ jobs:
         with:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
-      - run: bun run formal
+      # With no usable base (a new branch or a rewritten one) every model counts.
+      - run: bun run formal:affected "--since=$BASE"
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
 
   # Process groups, paths and shells differ per OS. The full gate stays on Linux;
   # this runs the packages that touch the OS, plus a web smoke test.

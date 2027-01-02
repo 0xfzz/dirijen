@@ -1857,12 +1857,6 @@
       "count": 2
     },
     {
-      "rule": "complexity/noExcessiveCognitiveComplexity",
-      "file": "scripts/run-formal.ts",
-      "detail": "complexity/noExcessiveCognitiveComplexity",
-      "count": 2
-    },
-    {
       "rule": "complexity/noExcessiveLinesPerFunction",
       "file": "packages/acp/src/session.ts",
       "detail": "complexity/noExcessiveLinesPerFunction",

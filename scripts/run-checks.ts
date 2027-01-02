@@ -54,6 +54,9 @@ const STEPS = [
   'bun scripts/check-versions.ts',
   'bun scripts/check-server-bundles.ts',
   'bun scripts/check-commit-msg.ts --self-test',
+  'bun test ./scripts/check-formal-model-selection.ts',
+  'bun scripts/check-formal-freshness.ts --self-test',
+  'bun scripts/check-formal-freshness.ts',
 ] as const;
 
 type RunStep = (command: string) => Promise<number>;

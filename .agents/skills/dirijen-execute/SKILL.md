@@ -15,11 +15,26 @@ Use this skill whenever implementing a change, bug fix, or new feature in the Di
 | **2. Typecheck** | `bun run typecheck` | **Always** | Zero TypeScript 7 strict errors across workspace packages and plugins. |
 | **3. Unit & regression tests** | `bun test <targeted>` then `bun run test` | **Always** | Happy paths, edge cases, error paths, and regression fixtures without mocking away the invariant. |
 | **4. Property-based tests (`fast-check`)** | `*.property.test.ts` via `bun test` | **Pure / data / boundary logic** | Required when changing parsers, decoders, validators, serializers, normalizers, reducers, filters/rankers, path containment, or wire codecs. Assert the strongest property that holds (see below). |
-| **5. Formal verification (`tla-ts`)** | `bun run formal packages/<pkg>/formal/<name>.tla.ts` | **Stateful / concurrent / security logic** | Required when changing FSMs, queues, locks/leases, async turn lifecycles, auth/CSRF/redaction/containment, or protocol/hook contracts. Follow `FORMAL.md`: prefer `DIRECT` models importing production code, finite literal-union bounds, independent oracle invariants, and update package `formal/README.md`. |
+| **5. Formal verification (`tla-ts`)** | `bun run formal:affected` | **Every code change** (it picks the models, often none) | Required when changing FSMs, queues, locks/leases, async turn lifecycles, auth/CSRF/redaction/containment, or protocol/hook contracts. Follow `FORMAL.md`: prefer `DIRECT` models importing production code, finite literal-union bounds, independent oracle invariants, and update package `formal/README.md`. |
 
 - **Layer 1:** when you delete or move exports, also run `bun run check:dead-code`; `check` does not include it.
 - **Layer 4:** round-trip or comparison with a reference > idempotence > invariant > "does not crash". A test proves nothing if it repeats the implementation, or if `fc.pre` or `.filter` discards most inputs; build valid inputs in the generator instead.
-- **Layer 5:** run only the models you touched; CI runs the full set. Needs Node 26 first on `PATH`. If `node -v` is older, look for an installed Node 26 (for example with your version manager) before reporting this layer as blocked.
+- **Layer 5:** `formal:affected` runs the models that import or cite what you changed. CI runs the same on a push, and every model nightly. Needs Node 26 first on `PATH`. If `node -v` is older, look for an installed Node 26 (for example with your version manager) before reporting this layer as blocked.
+
+## Keep formal models current
+
+A change is not finished while a related model describes the old code. Do this without being asked, before you say "done":
+
+1. Run `bun run check`. It names every hand-written model whose cited source changed, and every model that names a missing file.
+2. For each one, read the source diff next to the model. Update its actions, bounds, and rules to match the new behaviour, then record that one review: `bun scripts/check-formal-freshness.ts --accept <model>`. If behaviour did not change (a rename, a refactor), say so in your report and accept.
+3. Run `bun run formal:affected`. For a broken rule, decide whether the code or the model is wrong. Change a rule only when the intended behaviour changed, and say which.
+4. New states, retries, permissions, or failure paths need a new action or rule, not only a passing run.
+
+| Never | Because |
+|---|---|
+| Accept a model you did not compare, or use `--accept-all` | the check then proves nothing |
+| Weaken a rule, narrow a bound, or delete a model to get green | the defect stays, unseen |
+| Report `inconclusive` as passed | the search did not finish; name the model and the reason |
 
 ## Before you start, and before you say "done"
 

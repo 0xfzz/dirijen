@@ -8,7 +8,8 @@ TLA-ts 0.0.23 runs its TypeScript checker on Node 26, so Node 26 must be on `PAT
 
 ```bash
 bun install
-bun run formal
+bun run formal:affected   # the models your changes can touch
+bun run formal            # every model
 ```
 
 One model manually, with the same flags the runner uses:
@@ -24,10 +25,23 @@ node_modules/.bin/tla packages/runtime/formal/policy.tla.ts -noGenerateSpecTE -s
 - Discovery covers every `packages/*/formal/*.tla.ts` and `plugins/*/formal/*.tla.ts` model (currently **328 models**, one of them under `plugins/*/formal`). Each model gets its own TLA-ts process; this also avoids TLA-ts 0.0.23's cross-file stale-invariant bug. Optional file/directory arguments run only those models, with unknown or outside-repo selections rejected; no arguments preserves the complete-discovery contract.
 - Every attempt gets a fresh `TLA_TS_UNIT_DIR`. TLA-ts's shared unit cache can go stale after interrupted or concurrent runs, causing a misleading `TlaError: A state refers to an object of another kind than it holds there` or non-boolean invariant results (tla-ts issues #2411 and #2431).
 - Every run passes `-noGenerateSpecTE`, `-strictThrows`, and `-frame`.
+- Each model ends in one verdict: **holds**, **violated** (a rule is broken), **invalid** (it could not be checked as written), or **inconclusive** (it ran out of time or memory, with the reason). Inconclusive is never a pass.
 - The runner fails a model on a nonzero exit, on TLA-ts's skipped-export notices (`tla-ts calls no ...`, `tla-ts renders no ...`, or `tla-ts checks N of the M functions ...`), on narrowed-bound notices (lines such as `tla-ts calls run with callbacks as tables of their first argument; arrays up to length 2` or `tla-ts calls ... with ...`), or on invalid frame structure: no state variables in `VARIABLES`, `Next` with no action, or no exported invariant/property/check. TLA-ts prints skipped/narrowed notices and still exits 0, so a pass without these checks would silently cover less.
-- Models run in a bounded pool (at most 2 model processes by default, scaled down by core count; set `DIRIJEN_FORMAL_JOBS=N` to override, `DIRIJEN_FORMAL_WORKERS=N` to pass `-workers N`, and `DIRIJEN_FORMAL_SHARD=i/total` to split models round-robin across parallel CI jobs). This bounds concurrency, not the length of an individual model's search. TLA-ts 0.0.23 can auto-select multiple TLC workers for larger generated programs; a few object-state models pin `-workers 1`, and any other model that hits the parallel-worker `TlaError` is retried once with one worker. Use explicit file/directory selectors for bounded groups, and report completed versus resource-limited models separately. Models whose generated spec exceeds TLA-ts's default heap-derived program-size limit (e.g. two coordination models that import Effect) are retried once with `--max-old-space-size=4096`.
+- Models run in a bounded pool (at most 2 model processes by default, scaled down by core count; set `DIRIJEN_FORMAL_JOBS=N` to override, `DIRIJEN_FORMAL_WORKERS=N` to pass `-workers N`, and `DIRIJEN_FORMAL_SHARD=i/total` to split models round-robin across parallel CI jobs). One model may run for 600 s (`--timeout=<seconds>` or `DIRIJEN_FORMAL_TIMEOUT_SECONDS`); `DIRIJEN_FORMAL_BUDGET_SECONDS` bounds a whole run and lists what it did not reach. TLA-ts 0.0.23 can auto-select multiple TLC workers for larger generated programs; a few object-state models pin `-workers 1`, and any other model that hits the parallel-worker `TlaError` is retried once with one worker. Use explicit file/directory selectors for bounded groups, and report completed versus resource-limited models separately. Models whose generated spec exceeds TLA-ts's default heap-derived program-size limit (e.g. two coordination models that import Effect) are retried once with `--max-old-space-size=4096`.
 
-CI (`.github/workflows/ci.yml`) installs Node 26 and Bun, then runs `bun run verify` followed by `bun run formal`, matching the official CI guidance.
+### When models run
+
+| Where | Which models | Fails on |
+|---|---|---|
+| `bun run formal:affected`, and CI on a push or pull request | affected ones, 120 s each; CI also stops at 15 minutes | violated, invalid |
+| `bun run formal` | all, or the paths you name | violated, invalid, inconclusive |
+| `.github/workflows/formal-nightly.yml` (nightly, or started by hand) | all, in 4 shards | violated, invalid, inconclusive |
+
+A model is affected when the changes since the main branch (or `--since=<ref>`) touch a file it imports, directly or indirectly, a type it imports, or a source file its comments name. A change to the runner or to the `tla` version affects every model.
+
+### Hand-written models
+
+A model that imports no production source is a copy, and would keep passing after the code changed. `scripts/check-formal-freshness.ts` (part of `bun run check`) records a fingerprint of each file such a model names in its comments, ignoring comments, types, and spacing. When one differs, `check` fails until someone compares the model with the code, updates it, and records the review with `--accept <model>`. The record shows that a review happened, not that it was right. A model that names a file that does not exist fails too.
 
 ## Model structure and best practices
 
