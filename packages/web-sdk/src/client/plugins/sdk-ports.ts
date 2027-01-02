@@ -202,7 +202,7 @@ export function createRawCallPort(call: unknown): PluginRawCall | undefined {
         : first;
     return await invokeWireCall(call, request);
   };
-  return invoke as PluginRawCall;
+  return invoke;
 }
 
 export function createEventsPort(

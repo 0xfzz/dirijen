@@ -1,6 +1,6 @@
 export interface OwnedCloseStep {
   readonly name: string;
-  readonly close: () => unknown | Promise<unknown>;
+  readonly close: () => unknown;
 }
 
 export interface OwnedCloseOptions {

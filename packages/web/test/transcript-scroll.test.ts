@@ -7,26 +7,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Message } from '@dirijen/web-sdk';
-import { BrowserPage, findChromiumBinary } from './e2e-browser.ts';
+import { BrowserPage, requireChromium } from './e2e-browser.ts';
 import { demoSpec } from './fixtures/spec.ts';
 import { boot, createTestSession, ensureTestWorkspace, post, waitForState } from './helpers.ts';
-
-function chromiumOrSkip(t: { skip: (message?: string) => void }): string | null {
-  const binary = findChromiumBinary();
-  if (binary === null) {
-    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
-      assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
-    }
-    t.skip('No Chromium binary installed locally');
-    return null;
-  }
-  return binary;
-}
 
 test('browser e2e: virtual transcript scroll keeps the reading row visually anchored', {
   timeout: 90_000,
 }, async (t) => {
-  const binary = chromiumOrSkip(t);
+  const binary = requireChromium(t);
   if (binary === null) return;
 
   const booted = await boot({
@@ -140,7 +128,7 @@ const nativeMessage = (id: string, role: 'user' | 'assistant', text: string): Me
   }) as Message;
 
 test('browser e2e: load earlier messages preserves the reading row and keeps loading in place', async (t) => {
-  const binary = chromiumOrSkip(t);
+  const binary = requireChromium(t);
   if (binary === null) return;
 
   const calls: Array<string | undefined> = [];
@@ -307,7 +295,7 @@ test('browser e2e: load earlier messages preserves the reading row and keeps loa
 });
 
 test('browser e2e: older-history paging reaches the initial prompt across more than four native pages', async (t) => {
-  const binary = chromiumOrSkip(t);
+  const binary = requireChromium(t);
   if (binary === null) return;
 
   const calls: Array<string | undefined> = [];
@@ -429,7 +417,7 @@ test('browser e2e: older-history paging reaches the initial prompt across more t
 });
 
 test('browser e2e: a small upward scroll while content grows does not snap back to bottom', async (t) => {
-  const binary = chromiumOrSkip(t);
+  const binary = requireChromium(t);
   if (binary === null) return;
 
   const spec = {
@@ -521,7 +509,7 @@ test('browser e2e: a small upward scroll while content grows does not snap back 
 });
 
 test('browser e2e: a working session backfills truncated core history and stays scrollable', async (t) => {
-  const binary = chromiumOrSkip(t);
+  const binary = requireChromium(t);
   if (binary === null) return;
 
   let historyCalls = 0;
@@ -640,7 +628,7 @@ const virtualNativeMessage = (page: number, index: number): Message => {
 };
 
 test('browser e2e: virtualized older-history paging preserves the reading row without scroll jumps or render loops', async (t) => {
-  const binary = chromiumOrSkip(t);
+  const binary = requireChromium(t);
   if (binary === null) return;
 
   const calls: Array<string | undefined> = [];
@@ -754,7 +742,7 @@ test('browser e2e: virtualized older-history paging preserves the reading row wi
 });
 
 test('browser e2e: virtualized near-top prepend preserves the visible reading row without jitter', async (t) => {
-  const binary = chromiumOrSkip(t);
+  const binary = requireChromium(t);
   if (binary === null) return;
 
   const calls: Array<string | undefined> = [];
@@ -868,7 +856,7 @@ test('browser e2e: virtualized near-top prepend preserves the visible reading ro
 });
 
 test('browser e2e: virtualized older-history loading preserves the top row at the wall', async (t) => {
-  const binary = chromiumOrSkip(t);
+  const binary = requireChromium(t);
   if (binary === null) return;
 
   const calls: Array<string | undefined> = [];
@@ -1011,7 +999,7 @@ test('browser e2e: virtualized older-history loading preserves the top row at th
 });
 
 test('browser e2e: virtualized prepend preserves the reading row after scrolling away while loading', async (t) => {
-  const binary = chromiumOrSkip(t);
+  const binary = requireChromium(t);
   if (binary === null) return;
 
   const calls: Array<string | undefined> = [];

@@ -1,0 +1,54 @@
+name: Nightly
+
+# The slow checks. `formal` runs every model, including the ones a push did not
+# touch; unlike the push job, a model that cannot finish fails here, so
+# inconclusive ones do not pile up. `coverage` fails when a package drops below
+# its recorded floor.
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  formal:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      DIRIJEN_FORMAL_JOBS: '4'
+      DIRIJEN_FORMAL_WORKERS: '1'
+      DIRIJEN_FORMAL_SHARD: ${{ matrix.shard }}/4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - run: bun run formal
+
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      DIRIJEN_REQUIRE_E2E: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      # Web tests serve the built client.
+      - run: bun run --cwd packages/web build
+      - run: bun run test:coverage:strict

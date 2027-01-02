@@ -13,8 +13,7 @@ import { OPENUI_MAX_SOURCE_CHARS, type OpenUiEvent, openUiIntent } from './openu
 import { dirijenOpenUiLibrary } from './openui-library.ts';
 import { OpenUiTheme } from './openui-theme.tsx';
 
-export { isOpenUiFenceLanguage, OPENUI_FENCE_LANGUAGES } from '../openui-language.ts';
-export { isSafeOpenUiUrl, OPENUI_MAX_SOURCE_CHARS } from './openui-actions.ts';
+export { OPENUI_MAX_SOURCE_CHARS } from './openui-actions.ts';
 export { OPENUI_COMPONENT_NAMES } from './openui-library.ts';
 
 export interface OpenUiActionPayload {

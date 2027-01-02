@@ -81,6 +81,8 @@ export { measurePublicRawBytes, precompressAssets };
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const SRC = join(ROOT, 'src', 'client');
 const PWA = join(SRC, 'pwa');
+/** Workspace sources bundled into the client; `--watch` rebuilds when one changes. */
+const WATCHED_PACKAGES = ['web-sdk', 'protocol', 'platform'];
 const WATCH = process.argv.includes('--watch');
 
 /**
@@ -161,7 +163,7 @@ async function main() {
         building = true;
         try {
           await buildDevOnce();
-          process.stdout.write('  rebuilt src/client\n');
+          process.stdout.write('  rebuilt the client\n');
         } catch (error) {
           process.stderr.write(
             `  rebuild failed: ${error instanceof Error ? error.message : String(error)}\n`,
@@ -178,13 +180,16 @@ async function main() {
 
     const watchers = [
       watch(SRC, { recursive: true }, scheduleRebuild),
+      ...WATCHED_PACKAGES.map((name) =>
+        watch(join(ROOT, '..', name, 'src'), { recursive: true }, scheduleRebuild),
+      ),
       watch(join(ROOT, 'index.html'), scheduleRebuild),
     ];
     process.on('SIGINT', () => {
       for (const w of watchers) w.close();
       process.exit(0);
     });
-    process.stdout.write('\n  watching src/client — Ctrl-C to stop\n\n');
+    process.stdout.write('\n  watching the client sources — Ctrl-C to stop\n\n');
     return;
   }
 

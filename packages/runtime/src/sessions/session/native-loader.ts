@@ -2,7 +2,7 @@
  * Loads chronological native transcripts for recall when a harness supplies them.
  */
 import { join } from 'node:path';
-import type { AdapterCtx, AgentAdapter, Message, Session } from '@dirijen/protocol';
+import type { AdapterCtx, Message, Session } from '@dirijen/protocol';
 import type { Registry } from '../../registry.ts';
 import { loadNativeHistory } from './native-history.ts';
 
@@ -22,7 +22,7 @@ export function createNativeLoader(
   return (session) =>
     loadNativeHistory(session, {
       log: ctx.log,
-      getAdapter: (adapterId) => registry.get(adapterId) as AgentAdapter,
+      getAdapter: (adapterId) => registry.get(adapterId),
       ...(opts.stateDir !== undefined ? { artifactDir: join(opts.stateDir, 'recall-artifacts') } : {}),
       ...(opts.env !== undefined ? { env: opts.env } : {}),
       ...(opts.nativeHistoryMaxPages !== undefined ? { maxPages: opts.nativeHistoryMaxPages } : {}),

@@ -66,7 +66,7 @@ export function removeStorageItem(storage: KeyValueStorage, key: string): void {
  */
 export type JsonStorageDecoder<T> = (value: unknown) => T;
 
-export function readJsonStorage(storage: KeyValueStorage, key: string): unknown | null;
+export function readJsonStorage(storage: KeyValueStorage, key: string): unknown;
 export function readJsonStorage<T>(
   storage: KeyValueStorage,
   key: string,
@@ -76,7 +76,7 @@ export function readJsonStorage<T>(
   storage: KeyValueStorage,
   key: string,
   decode?: JsonStorageDecoder<T>,
-): unknown | null {
+): unknown {
   const raw = readStorageItem(storage, key);
   if (raw === null) return null;
   try {

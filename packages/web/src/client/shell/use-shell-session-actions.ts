@@ -104,7 +104,7 @@ export function useShellSessionActions({
 
   const onboarding: OnboardingProps = {
     adapters: sessionsState.adapters,
-    sessions: sessionsState.sessions as Session[],
+    sessions: sessionsState.sessions,
     workspaces: sessionsState.workspaces,
     serverCwd: sessionsState.serverCwd,
     recentFolders,

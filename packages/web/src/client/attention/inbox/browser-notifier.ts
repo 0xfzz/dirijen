@@ -20,7 +20,7 @@ export interface NotificationApi {
   new (title: string, options?: NotificationOptions): NotificationHandle;
 }
 
-export interface NotificationWorkerApi {
+interface NotificationWorkerApi {
   getRegistration(): Promise<
     { showNotification(title: string, options?: NotificationOptions): Promise<void> } | undefined
   >;

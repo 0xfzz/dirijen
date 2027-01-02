@@ -318,7 +318,7 @@ export function buildAgentSessionTargetReference(
   const name = input.name?.trim() || label;
   const token = normalizeToken(input.token, `@agent:${tokenSlug(label)}`);
   const header = `${label} (session ${sessionId}${adapterId ? `, ${adapterId}` : ''})`;
-  const agentOptions = sanitizeAttachOptions(input.agentOptions as AgentAttachOptions | undefined);
+  const agentOptions = sanitizeAttachOptions(input.agentOptions);
   return {
     id: input.id?.trim() || fnv1a32Hex(`agent-session|${sessionId}|${header}`),
     kind: 'agent-session',
@@ -346,7 +346,7 @@ export function buildAgentProfileTargetReference(
   const token = normalizeToken(input.token, `@spawn:${profileId}`);
   const modelLabel = adapterId !== '' ? `${adapterId}:${model ?? 'fixed'}` : (model ?? 'fixed');
   const header = `${label} (profile ${profileId}, ${modelLabel}, ${costTier})`;
-  const agentOptions = sanitizeSpawnOptions(input.agentOptions as AgentSpawnOptions | undefined);
+  const agentOptions = sanitizeSpawnOptions(input.agentOptions);
   return {
     id: input.id?.trim() || fnv1a32Hex(`agent-profile|${profileId}|${header}`),
     kind: 'agent-profile',

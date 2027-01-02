@@ -81,16 +81,16 @@ export function createEventsStore(
           (input.beforeSeq !== undefined || input.tail === true) && limitValue !== undefined;
         const where = clauses.join(' AND ');
         const rows = readFromTail
-          ? (db
+          ? db
               .prepare(
                 `SELECT * FROM (SELECT * FROM coord_events WHERE ${where} ORDER BY seq DESC LIMIT ${limitValue}) ORDER BY seq ASC`,
               )
-              .all(...params) as unknown[])
-          : (db
+              .all(...params)
+          : db
               .prepare(
                 `SELECT * FROM coord_events WHERE ${where} ORDER BY seq ASC${limitValue !== undefined ? ` LIMIT ${limitValue}` : ''}`,
               )
-              .all(...params) as unknown[]);
+              .all(...params);
         const events = rows.map((row) => parseEvent(row));
         const bounds = parseEventBounds(
           db

@@ -7,7 +7,7 @@ import { Alert, AlertDescription, Button, defineSurface, Input, Label, Textarea 
 import { ArrowsClockwise, WarningCircle } from '@phosphor-icons/react';
 import { useEffect, useRef } from 'react';
 
-export function isValidJsonText(raw: string): boolean {
+function isValidJsonText(raw: string): boolean {
   try {
     JSON.parse(raw);
     return true;

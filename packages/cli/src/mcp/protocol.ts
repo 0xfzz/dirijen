@@ -116,7 +116,7 @@ function payloadFromRecord(record: Record<string, unknown>): McpToolErrorPayload
 export function toToolErrorPayload(error: unknown, fallbackCode = 'INVALID_PARAMS'): McpToolErrorPayload {
   if (error instanceof McpToolError) return error.toPayload();
   if (typeof error === 'object' && error !== null && 'code' in error) {
-    const payload = payloadFromRecord(error as Record<string, unknown>);
+    const payload = payloadFromRecord(error);
     if (payload !== null) return payload;
   }
   return { code: fallbackCode, message: shortMessage(errorMessage(error)) };

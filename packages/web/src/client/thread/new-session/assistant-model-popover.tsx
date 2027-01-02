@@ -23,7 +23,7 @@ import { modelLabel } from '../../lib/live-values.ts';
 import { ModelSearchList } from '../controls/model-picker.tsx';
 
 /** Thinking-level section of the compact Model & thinking sheet (16.8/16.9). */
-export interface AssistantModelEffort {
+interface AssistantModelEffort {
   readonly supportsEffort: boolean;
   readonly loading: boolean;
   readonly picker: ReactNode;

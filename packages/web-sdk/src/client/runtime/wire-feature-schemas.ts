@@ -483,7 +483,7 @@ export const worktreeCreateDecoder = schemaDecoder(
   }),
 );
 
-export const delegationSchema = v.object({
+const delegationSchema = v.object({
   id: str,
   sourceSessionId: str,
   targetSessionId: str,

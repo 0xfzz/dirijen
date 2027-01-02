@@ -1,5 +1,5 @@
 /** When and with what the old message copies are cleaned up. */
-import type { AdapterCtx, AgentAdapter, Session } from '@dirijen/protocol';
+import type { AdapterCtx, Session } from '@dirijen/protocol';
 import type { Registry } from '../registry.ts';
 import { createNativeLoader } from '../sessions/session/native-loader.ts';
 import type { Store } from '../store.ts';
@@ -10,7 +10,7 @@ const CLEANUP_DELAY_MS = 5_000;
 /** A harness that cannot return a session's messages leaves Dirijen to keep them. */
 export function hasNativeHistory(registry: Registry, session: Session | undefined): boolean {
   if (session === undefined || !registry.has(session.adapterId)) return false;
-  return (registry.get(session.adapterId) as AgentAdapter).readNativeHistory !== undefined;
+  return registry.get(session.adapterId).readNativeHistory !== undefined;
 }
 
 /** Clean up shortly after opening; returns a function that cancels it. */

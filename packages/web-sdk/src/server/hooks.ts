@@ -430,7 +430,7 @@ export function createServerHookPipeline(): ServerHookPipeline {
 
     run,
 
-    runSpec: runSpec as TypedHookRunner,
+    runSpec: runSpec,
 
     names() {
       return [...registry.keys()];

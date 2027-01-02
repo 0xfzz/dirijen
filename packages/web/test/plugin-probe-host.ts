@@ -18,7 +18,7 @@ export interface ProbeHost {
   readonly turns: RunOptions[];
 }
 
-export function recordingAdapter(id: string) {
+function recordingAdapter(id: string) {
   const launches: SessionLaunch[] = [];
   const turns: RunOptions[] = [];
   const adapter = defineAdapter({

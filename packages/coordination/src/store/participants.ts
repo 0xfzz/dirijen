@@ -178,7 +178,7 @@ export function createParticipantsStore(ctx: CoordStoreContext): CoordParticipan
       const where = clauses.length > 0 ? ` WHERE ${clauses.join(' AND ')}` : '';
       const rows = db
         .prepare(`SELECT * FROM coord_participants${where} ORDER BY created_at ASC, id ASC`)
-        .all(...params) as unknown[];
+        .all(...params);
       return rows.map((row) => parseParticipant(row));
     },
 

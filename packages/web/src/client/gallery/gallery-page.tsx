@@ -8,13 +8,6 @@ import { ThemeControl } from '../theme/theme-control.tsx';
 import { createKeyboardPort, type KeyboardPort } from '../thread/keyboard-port.ts';
 import { GALLERY_SECTIONS, type GallerySectionId } from './gallery-sections.tsx';
 
-export {
-  GALLERY_COMPONENT_FILES,
-  GALLERY_PRIMITIVE_FILES,
-  GALLERY_SECTIONS,
-  GALLERY_WORKSPACE_SECTIONS,
-} from './gallery-sections.tsx';
-
 export function GalleryPage({
   onBack,
   keyboard,

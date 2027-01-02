@@ -17,7 +17,7 @@ Use this skill whenever implementing a change, bug fix, or new feature in the Di
 | **4. Property-based tests (`fast-check`)** | `*.property.test.ts` via `bun test` | **Pure / data / boundary logic** | Required when changing parsers, decoders, validators, serializers, normalizers, reducers, filters/rankers, path containment, or wire codecs. Assert the strongest property that holds (see below). |
 | **5. Formal verification (`tla-ts`)** | `bun run formal:affected` | **Every code change** (it picks the models, often none) | Required when changing FSMs, queues, locks/leases, async turn lifecycles, auth/CSRF/redaction/containment, or protocol/hook contracts. Follow `FORMAL.md`: prefer `DIRECT` models importing production code, finite literal-union bounds, independent oracle invariants, and update package `formal/README.md`. |
 
-- **Layer 1:** when you delete or move exports, also run `bun run check:dead-code`; `check` does not include it.
+- **Layer 1:** `check` includes `check:dead-code`. Delete what it reports instead of adding suppressions.
 - **Layer 4:** round-trip or comparison with a reference > idempotence > invariant > "does not crash". A test proves nothing if it repeats the implementation, or if `fc.pre` or `.filter` discards most inputs; build valid inputs in the generator instead.
 - **Layer 5:** `formal:affected` runs the models that import or cite what you changed. CI runs the same on a push, and every model nightly. Needs Node 26 first on `PATH`. If `node -v` is older, look for an installed Node 26 (for example with your version manager) before reporting this layer as blocked.
 

@@ -6,14 +6,14 @@ import { sessionTitle } from '../sidebar/session-title.ts';
 import { CommandPalette, type CommandPaletteItem, type CommandPaletteProps } from './command-palette.tsx';
 import { commandPresentation, pinnedCommandRank } from './command-presentation.ts';
 
-export interface PaletteCommandDefinition {
+interface PaletteCommandDefinition {
   readonly id: string;
   readonly title: string;
   readonly category?: string | undefined;
 }
 
 /** The slice of the client command bus the palette reads and runs. */
-export interface PaletteCommandSource {
+interface PaletteCommandSource {
   list(): readonly PaletteCommandDefinition[];
   execute(commandId: string): unknown;
 }

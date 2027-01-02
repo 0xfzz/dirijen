@@ -293,7 +293,7 @@ function compactionFor(
 function safeParse(line: string): Line | undefined {
   try {
     const value: unknown = JSON.parse(line);
-    return isRecord(value) ? (value as Line) : undefined;
+    return isRecord(value) ? value : undefined;
   } catch {
     return undefined;
   }

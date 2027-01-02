@@ -3,13 +3,13 @@
  * wake backs off. No I/O, so the rules can be property-tested and model-checked.
  */
 
-import type { CoordMessage, DeliveryState, MessageKind } from '../types.ts';
+import type { DeliveryState, MessageKind } from '../types.ts';
 
 /** Sends allowed before a message is declared undeliverable (a busy recipient is queued, not a failure). */
 export const MAX_DELIVERY_ATTEMPTS = 3;
 
 /** Wait before attempt N+1 after N failures; the last entry is reused if attempts exceed the table. */
-export const DELIVERY_BACKOFF_MS: readonly number[] = [2_000, 8_000];
+const DELIVERY_BACKOFF_MS: readonly number[] = [2_000, 8_000];
 
 /** Kinds that always wake a participant recipient. */
 const WAKING_KINDS: ReadonlySet<MessageKind> = new Set(['question', 'escalation', 'answer', 'instruction']);
@@ -48,9 +48,4 @@ const FORWARD: Readonly<Record<DeliveryState, readonly DeliveryState[]>> = {
 /** Delivery states are terminal once `delivered` or `undeliverable`. */
 export function canAdvanceDelivery(from: DeliveryState, to: DeliveryState): boolean {
   return FORWARD[from].includes(to);
-}
-
-/** A tracked message the dispatcher still owes the recipient. */
-export function isDeliveryOutstanding(message: Pick<CoordMessage, 'deliveryState'>): boolean {
-  return message.deliveryState === 'pending' || message.deliveryState === 'sending';
 }

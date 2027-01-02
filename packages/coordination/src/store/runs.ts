@@ -62,7 +62,7 @@ export function createRunsStore(ctx: CoordStoreContext): CoordRunsStore {
     listRunsByOriginSessionId(originSessionId) {
       const rows = db
         .prepare('SELECT * FROM coord_runs WHERE origin_session_id = ? ORDER BY created_at DESC, id DESC')
-        .all(originSessionId) as unknown[];
+        .all(originSessionId);
       return rows.map((row) => parseRunRow(row));
     },
 
@@ -85,7 +85,7 @@ export function createRunsStore(ctx: CoordStoreContext): CoordRunsStore {
       const limit = filter.limit !== undefined ? ` LIMIT ${Math.max(1, Math.floor(filter.limit))}` : '';
       const rows = db
         .prepare(`SELECT * FROM coord_runs${where} ORDER BY created_at DESC, id DESC${limit}`)
-        .all(...params) as unknown[];
+        .all(...params);
       return rows.map((row) => parseRunRow(row));
     },
   };

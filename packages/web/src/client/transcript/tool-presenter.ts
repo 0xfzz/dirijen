@@ -161,7 +161,7 @@ export function formatToolSubject(subject: ToolSubject | undefined): string | un
     case 'text':
       return clip(subject.text);
     default:
-      return assertNever(subject as never);
+      return assertNever(subject);
   }
 }
 

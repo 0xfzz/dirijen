@@ -28,7 +28,7 @@ export const DEFAULT_TEXT_MARK_LABEL = 'Label';
 const TEXT_FONT_FAMILY = 'ui-sans-serif, system-ui, sans-serif';
 
 /** Radius in source pixels for a numbered comment pin badge. */
-export function pinRadiusForStroke(strokeWidth: number): number {
+function pinRadiusForStroke(strokeWidth: number): number {
   return Math.max(12, Math.round(strokeWidth * 3.5));
 }
 

@@ -24,13 +24,13 @@ export interface CommandDefinition {
   readonly icon?: ReactNode | ((size?: number) => ReactNode) | undefined;
   readonly description?: string | undefined;
   readonly when?: (scope: ScopeSnapshot, state: HostStoreSnapshot) => boolean;
-  readonly handler: (ctx: CommandContext) => unknown | Promise<unknown>;
+  readonly handler: (ctx: CommandContext) => unknown;
 }
 
 export type CommandInterceptor = (
   ctx: CommandContext,
   next: (nextCtx?: CommandContext) => Promise<unknown>,
-) => unknown | Promise<unknown>;
+) => unknown;
 
 export interface CommandInterceptorSpec {
   readonly commandId: string;

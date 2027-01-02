@@ -63,7 +63,7 @@ function mergePartialUsage(prev: Usage | undefined, next: Usage): Usage {
   for (const [key, value] of Object.entries(next)) {
     if (value !== undefined) merged[key] = value;
   }
-  return merged as Usage;
+  return merged;
 }
 
 function matchesCompactCommand(prompt: string, compactPrompt: string): boolean {

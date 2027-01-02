@@ -49,7 +49,7 @@ function sampleUserMessage(replay: number): Message {
     at: Date.now(),
     role: 'user',
     blocks: [{ type: 'text', text: 'Make the transcript animations feel smooth and alive.' }],
-  } as Message;
+  };
 }
 
 function sampleAssistantMessage(replay: number, stage: number): Message {
@@ -69,7 +69,7 @@ function sampleAssistantMessage(replay: number, stage: number): Message {
           operation: 'shell',
           subject: { type: 'command', command: 'bun test' },
         },
-      } as Block,
+      },
       {
         type: 'tool_call',
         id: `gallery-motion-edit-${replay}`,
@@ -87,7 +87,7 @@ function sampleAssistantMessage(replay: number, stage: number): Message {
             },
           ],
         },
-      } as Block,
+      },
     );
   }
   if (stage >= 4) {
@@ -101,7 +101,7 @@ function sampleAssistantMessage(replay: number, stage: number): Message {
     at: Date.now(),
     role: 'assistant',
     blocks,
-  } as Message;
+  };
 }
 
 function LiveVsSettledGrid() {
@@ -124,21 +124,19 @@ function LiveVsSettledGrid() {
           activeStreaming
         />
         <ToolCallBlockView
-          block={
-            {
-              type: 'tool_call',
-              id: 'gallery-motion-static-running',
-              name: 'Bash',
-              status: 'in_progress',
-              title: 'bun run verify',
-              input: { command: 'bun run verify' },
-              output: 'Checking motion tokens…\n',
-              activity: {
-                operation: 'shell',
-                subject: { type: 'command', command: 'bun run verify' },
-              },
-            } as Block & { type: 'tool_call' }
-          }
+          block={{
+            type: 'tool_call',
+            id: 'gallery-motion-static-running',
+            name: 'Bash',
+            status: 'in_progress',
+            title: 'bun run verify',
+            input: { command: 'bun run verify' },
+            output: 'Checking motion tokens…\n',
+            activity: {
+              operation: 'shell',
+              subject: { type: 'command', command: 'bun run verify' },
+            },
+          }}
           live={false}
         />
         <TranscriptBusyIndicator />
@@ -158,21 +156,19 @@ function LiveVsSettledGrid() {
           activeStreaming={false}
         />
         <ToolCallBlockView
-          block={
-            {
-              type: 'tool_call',
-              id: 'gallery-motion-static-settled',
-              name: 'Bash',
-              status: 'ok',
-              title: 'bun run verify',
-              input: { command: 'bun run verify' },
-              output: 'All checks passed.\n',
-              activity: {
-                operation: 'shell',
-                subject: { type: 'command', command: 'bun run verify' },
-              },
-            } as Block & { type: 'tool_call' }
-          }
+          block={{
+            type: 'tool_call',
+            id: 'gallery-motion-static-settled',
+            name: 'Bash',
+            status: 'ok',
+            title: 'bun run verify',
+            input: { command: 'bun run verify' },
+            output: 'All checks passed.\n',
+            activity: {
+              operation: 'shell',
+              subject: { type: 'command', command: 'bun run verify' },
+            },
+          }}
           live={false}
         />
         <div className="type-caption text-muted-foreground">

@@ -25,10 +25,7 @@ import { coordinationErrorCopy } from '../lib/coordination-target-errors.ts';
 import { messageKindMeta } from './registry.ts';
 import { isAttentionMessageKind, isPendingMessage } from './selectors.ts';
 
-export function participantLabel(
-  address: string,
-  byAddress: ReadonlyMap<string, CoordParticipantDto>,
-): string {
+function participantLabel(address: string, byAddress: ReadonlyMap<string, CoordParticipantDto>): string {
   if (isChannelAddress(address)) return `#${channelSlug(address)}`;
   const found = byAddress.get(address);
   if (found !== undefined) return found.name?.trim() || found.role;

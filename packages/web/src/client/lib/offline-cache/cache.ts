@@ -297,9 +297,9 @@ export class OfflineCache {
     }
   }
 
-  async get(key: string): Promise<unknown | undefined>;
+  async get(key: string): Promise<unknown>;
   async get<T>(key: string, decode: OfflineCacheDecoder<T>): Promise<T | undefined>;
-  async get<T>(key: string, decode?: OfflineCacheDecoder<T>): Promise<unknown | undefined> {
+  async get<T>(key: string, decode?: OfflineCacheDecoder<T>): Promise<unknown> {
     await this.#hydrate();
     this.#syncEpochFromRegistry();
     if (this.#hydratedEpoch !== this.#epoch) await this.#hydrate();

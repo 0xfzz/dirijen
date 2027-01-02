@@ -114,7 +114,7 @@
     "packages/adapter-commandcode/src/descriptor.ts": "47bb7edbb6ab"
   },
   "packages/adapter-commandcode/formal/models.tla.ts": {
-    "packages/adapter-commandcode/src/commandcode-models.ts": "6312a256e535",
+    "packages/adapter-commandcode/src/commandcode-models.ts": "2a9c20144160",
     "packages/adapter-commandcode/src/commandcode.ts": "f91e6e777416",
     "packages/adapter-commandcode/src/descriptor.ts": "47bb7edbb6ab"
   },
@@ -223,10 +223,10 @@
   "packages/cli/formal/dirijen-mcp.tla.ts": {
     "packages/cli/src/mcp/agent.ts": "65e00a0aca9e",
     "packages/cli/src/mcp/bridge-client.ts": "157a063b0113",
-    "packages/cli/src/mcp/index.ts": "f742551b5789",
+    "packages/cli/src/mcp/index.ts": "dd90cb535d3b",
     "packages/cli/src/mcp/plugin.ts": "f14b20c8b85e",
     "packages/cli/src/mcp/protocol.ts": "8f735d5c046b",
-    "packages/cli/src/mcp/server.ts": "76f9fb595930",
+    "packages/cli/src/mcp/server.ts": "f433c1a11f1c",
     "packages/cli/src/mcp/skills.ts": "e2b7ed1e5fb9",
     "packages/cli/src/recall-mcp.ts": "9c8a8fe45596"
   },

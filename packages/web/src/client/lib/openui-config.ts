@@ -10,7 +10,7 @@ import { useSyncExternalStore } from 'react';
 import type { EventHub } from '../hooks/event-hub.ts';
 import { isOpenUiFenceLanguage } from './openui-language.ts';
 
-export const OPENUI_CONFIG_EVENT_TYPE = 'openui.config.updated';
+const OPENUI_CONFIG_EVENT_TYPE = 'openui.config.updated';
 
 const openUiStore = createObservableStore<OpenUiConfig>(
   { enabled: false },
@@ -25,7 +25,7 @@ export function setOpenUiConfigLocal(config: OpenUiConfig): void {
   openUiStore.set({ enabled: config.enabled === true });
 }
 
-export function subscribeOpenUiConfig(listener: () => void): () => void {
+function subscribeOpenUiConfig(listener: () => void): () => void {
   return openUiStore.subscribe(listener);
 }
 

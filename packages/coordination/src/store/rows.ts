@@ -142,7 +142,7 @@ const OptionalTextField = field((value) => cleanOptionalText(value), undefined a
 const NullableTextField = field((value) => cleanNullableText(value), null as string | null);
 const NumberField = field((value) => cleanNumber(value), 0);
 const NullableNumberField = field((value) => cleanNullableNumber(value), null as number | null);
-const JsonRecordField = field((value) => parseRecord(value), {} as Record<string, unknown>);
+const JsonRecordField = field((value) => parseRecord(value), {});
 const JsonStringArrayField = field(
   (value) => parseStringArray(value),
   undefined as readonly string[] | undefined,

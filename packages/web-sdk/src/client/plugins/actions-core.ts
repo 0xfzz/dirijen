@@ -19,7 +19,8 @@ export interface ActionContributionSpec {
   readonly commandId: string;
   readonly label?: string | undefined;
   readonly icon?: ReactNode | ((size?: number) => ReactNode) | undefined;
-  readonly args?: unknown | ((scope: ScopeSnapshot, state: HostStoreSnapshot) => unknown);
+  /** The command arguments, or a `(scope, state)` function that returns them. */
+  readonly args?: unknown;
   readonly group?: string | undefined;
   readonly order?: number | undefined;
   readonly shortcutHint?: string | undefined;

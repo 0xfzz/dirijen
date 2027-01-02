@@ -62,9 +62,7 @@ function TargetConfigFieldsView({
     const cleaned = cleanOptions(next);
     onChange({
       ...reference,
-      ...(cleaned !== undefined
-        ? { agentOptions: cleaned as AgentTargetOptions }
-        : { agentOptions: undefined }),
+      ...(cleaned !== undefined ? { agentOptions: cleaned } : { agentOptions: undefined }),
     });
   };
 

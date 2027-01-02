@@ -108,7 +108,7 @@ class NodeFileSystemBinding implements NodeFileSystem {
   async readFile(path: string, encoding: FileEncoding): Promise<string>;
   async readFile(path: string, encoding?: FileEncoding): Promise<string | Buffer> {
     if (encoding === undefined) return nodeFsPromises.readFile(path);
-    return (await nodeFsPromises.readFile(path, { encoding })) as string;
+    return await nodeFsPromises.readFile(path, { encoding });
   }
 
   async writeFile(path: string, data: string | Uint8Array, options?: WriteFileOptions): Promise<void> {
@@ -209,8 +209,8 @@ class NodeFileSystemBinding implements NodeFileSystem {
   readFileSync(path: string): Buffer;
   readFileSync(path: string | number, encoding: FileEncoding): string;
   readFileSync(path: string | number, encoding?: FileEncoding): string | Buffer {
-    if (encoding === undefined) return nodeFs.readFileSync(path as string);
-    return nodeFs.readFileSync(path as string, encoding);
+    if (encoding === undefined) return nodeFs.readFileSync(path);
+    return nodeFs.readFileSync(path, encoding);
   }
 
   readLines(path: string): AsyncIterable<string> {

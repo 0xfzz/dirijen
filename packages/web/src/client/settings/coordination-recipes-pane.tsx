@@ -469,7 +469,7 @@ function CoordinationRecipesPaneView() {
         <SegmentedControl
           aria-label="Recipe tier filter"
           value={tier}
-          onValueChange={(value) => setTier(value as 'all' | RecipeSource)}
+          onValueChange={(value) => setTier(value)}
           options={[
             { value: 'all', label: 'All' },
             { value: 'builtin', label: 'Builtin' },

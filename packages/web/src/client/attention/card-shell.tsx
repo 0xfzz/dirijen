@@ -107,7 +107,7 @@ const UNKNOWN_KIND_SPEC: Omit<AttentionKindSpec, 'label'> = {
   icon: PuzzlePiece,
 };
 
-export function attentionKindSpec(kind: AttentionKind | string): AttentionKindSpec {
+export function attentionKindSpec(kind: AttentionKind | (string & {})): AttentionKindSpec {
   const known = (ATTENTION_KIND_SPEC as Record<string, AttentionKindSpec>)[kind];
   return known ?? { ...UNKNOWN_KIND_SPEC, label: String(kind) };
 }
@@ -122,7 +122,7 @@ export const KIND_LABEL: Record<AttentionKind, string> = {
   limit: ATTENTION_KIND_SPEC.limit.label,
 };
 
-export function kindLabel(kind: AttentionKind | string): string {
+export function kindLabel(kind: AttentionKind | (string & {})): string {
   return attentionKindSpec(kind).label;
 }
 
@@ -138,7 +138,7 @@ export function AttentionKindIcon({
   size = 16,
   className,
 }: {
-  kind: AttentionKind | string;
+  kind: AttentionKind | (string & {});
   tone?: 'default' | 'danger';
   size?: number;
   className?: string;

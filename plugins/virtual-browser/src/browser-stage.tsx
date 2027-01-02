@@ -16,7 +16,7 @@ export function quickPicksFor(settings: Required<VirtualBrowserSettings>): strin
   return [...new Set(candidates.filter((candidate) => candidate.trim() !== ''))];
 }
 
-export function QuickPickChips({
+function QuickPickChips({
   picks,
   onQuickPick,
 }: {

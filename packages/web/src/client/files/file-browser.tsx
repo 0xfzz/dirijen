@@ -38,7 +38,7 @@ import {
 } from './mobile-file-rows.tsx';
 
 /** What the directory listing is doing; the panel reads this to decide which facts to show. */
-export type FileListingStatus = 'loading' | 'error' | 'empty' | 'ready';
+type FileListingStatus = 'loading' | 'error' | 'empty' | 'ready';
 
 interface FileBrowserProps {
   sessionId: string;

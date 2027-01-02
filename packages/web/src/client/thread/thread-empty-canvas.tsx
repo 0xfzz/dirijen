@@ -16,7 +16,6 @@ interface ThreadEmptyCanvasProps {
   readonly onSelectStarter?: ((prompt: string) => void) | undefined;
 }
 
-export type { StarterItem } from './new-session/starter-prompt-strip.tsx';
 export { StarterPromptStrip } from './new-session/starter-prompt-strip.tsx';
 
 export const ThreadEmptyCanvas = defineSurface('thread.emptyCanvas', ThreadEmptyCanvasView);

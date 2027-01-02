@@ -33,7 +33,7 @@ export function participantHeading(name: string, role: string): string {
   return name === role ? name : `${name} (${role})`;
 }
 
-export function sanitizeTagBody(text: string): string {
+function sanitizeTagBody(text: string): string {
   return text.replace(/<\//g, '&lt;/');
 }
 
@@ -84,7 +84,7 @@ function attentionKindFor(message: CoordMessage): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
-export function messageEventAttributes(message: CoordMessage, store: CoordStore): DirijenBlockAttributes {
+function messageEventAttributes(message: CoordMessage, store: CoordStore): DirijenBlockAttributes {
   const attributes: Record<string, string | boolean | undefined> = {
     kind: message.kind,
     'message-id': message.id,
@@ -98,7 +98,7 @@ export function messageEventAttributes(message: CoordMessage, store: CoordStore)
   return attributes;
 }
 
-export function messageEventBody(
+function messageEventBody(
   message: CoordMessage,
   store: CoordStore,
   maxSummaryChars = DEFAULT_MAX_SUMMARY_CHARS,

@@ -26,7 +26,7 @@ export function pickPackageEntry(pkg: Record<string, unknown>): string | undefin
     if (typeof root === 'object' && root !== null && !Array.isArray(root)) {
       const record = root as Record<string, unknown>;
       for (const key of ['bun', 'import', 'default']) {
-        if (typeof record[key] === 'string') return record[key] as string;
+        if (typeof record[key] === 'string') return record[key];
       }
     }
   }

@@ -191,12 +191,8 @@ export {
 } from './recall.ts';
 export {
   createMcpServer,
-  DEFAULT_MCP_MAX_CONCURRENT_REQUESTS,
-  DEFAULT_MCP_MAX_FRAME_BYTES,
-  DEFAULT_MCP_MAX_PENDING_REQUESTS,
   type McpServer,
   type RegisteredMcpTool,
-  type RunStdioOptions,
   runMcpStdio,
   type StdioStreams,
 } from './server.ts';

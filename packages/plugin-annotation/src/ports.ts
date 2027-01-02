@@ -2,7 +2,7 @@
 import type { AnnotationColor, AnnotationMark, AnnotationSize } from './types.ts';
 
 /** Opaque loaded image handle; the default DOM adapter uses an `HTMLImageElement`. */
-export type LoadedAnnotationImage = unknown;
+export type LoadedAnnotationImage = object;
 
 export interface IdGeneratorPort {
   nextId(prefix: string): string;

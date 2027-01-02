@@ -19,7 +19,7 @@
     "typescript/no-floating-promises": "error",
     "typescript/no-misused-promises": "error",
     "typescript/await-thenable": "error",
-    "typescript/no-unnecessary-type-assertion": "warn",
-    "typescript/no-redundant-type-constituents": "warn"
+    "typescript/no-unnecessary-type-assertion": "error",
+    "typescript/no-redundant-type-constituents": "error"
   }
 }

@@ -16,7 +16,6 @@ import { fileURLToPath } from 'node:url';
 import { resolveHomeDir } from '@dirijen/platform/env';
 import type { AgentAdapter } from '@dirijen/protocol';
 import {
-  type AdapterFailureReporter,
   AdapterLoader,
   type AdapterLoaderOptions,
   type AdapterLoaderPlatform,
@@ -80,7 +79,7 @@ export async function loadReadOnlyAdapters(
       ? { includeDefaultRoots: options.includeDefaultRoots }
       : {}),
     ...(options.ancestorDepth !== undefined ? { ancestorDepth: options.ancestorDepth } : {}),
-    ...(options.onFailure !== undefined ? { onFailure: options.onFailure as AdapterFailureReporter } : {}),
+    ...(options.onFailure !== undefined ? { onFailure: options.onFailure } : {}),
   });
   return loader.discover({ explicitSpecifiers: options.explicitSpecifiers });
 }

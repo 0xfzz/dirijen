@@ -82,7 +82,7 @@ export function isInlineMentionQuery(query: string): boolean {
   return lowered.startsWith('plugin:') || lowered.startsWith('recipe:');
 }
 
-export type InlineMentionPrefix = 'plugin' | 'recipe';
+type InlineMentionPrefix = 'plugin' | 'recipe';
 
 export interface InlineMentionToken {
   /** Index of the `@`. */

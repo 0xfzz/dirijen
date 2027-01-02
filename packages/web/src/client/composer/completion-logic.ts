@@ -260,7 +260,7 @@ export function parseSessionSearchHits(raw: unknown): SessionSearchHit[] {
   const rows: unknown[] = Array.isArray(raw)
     ? raw
     : raw !== null && typeof raw === 'object' && Array.isArray((raw as { hits?: unknown }).hits)
-      ? ((raw as { hits: unknown[] }).hits as unknown[])
+      ? (raw as { hits: unknown[] }).hits
       : [];
   const hits: SessionSearchHit[] = [];
   for (const row of rows) {
@@ -295,7 +295,7 @@ export function parseSessionSearchHits(raw: unknown): SessionSearchHit[] {
       ...(typeof title === 'string' ? { title } : {}),
       ...(typeof cwd === 'string' ? { cwd } : {}),
       ...(typeof updatedAt === 'number' ? { updatedAt } : {}),
-      ...(typeof nativeId === 'string' || nativeId === null ? { nativeId: nativeId as string | null } : {}),
+      ...(typeof nativeId === 'string' || nativeId === null ? { nativeId: nativeId } : {}),
       ...(typeof score === 'number' ? { score } : {}),
       snippets,
     });

@@ -31,13 +31,7 @@ export interface AndroidStageProps {
 }
 
 /** Phone bezel that keeps the device's portrait proportion; softens while idle. */
-export function AndroidPhone({
-  live = false,
-  children,
-}: {
-  readonly live?: boolean;
-  readonly children: ReactNode;
-}) {
+function AndroidPhone({ live = false, children }: { readonly live?: boolean; readonly children: ReactNode }) {
   return (
     <div
       data-slot="android-phone"

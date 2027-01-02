@@ -7,7 +7,6 @@
  */
 
 import type {
-  AgentAttachOptions,
   AgentCostTier,
   AgentSpawnOptions,
   CoordinationRecipeDto,
@@ -367,7 +366,7 @@ export function extractCoordinationTargets(
   const out: MessageCoordinationTarget[] = [];
   for (const ref of references) {
     if (ref.kind === 'agent-session') {
-      const options = (ref.agentOptions ?? {}) as AgentAttachOptions;
+      const options = ref.agentOptions ?? {};
       out.push({
         referenceId: ref.id,
         kind: ref.kind,

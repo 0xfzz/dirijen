@@ -57,7 +57,7 @@ export function createCatalogStore(ctx: CoordStoreContext): CoordCatalogStore {
     },
 
     listCatalogEntries() {
-      const rows = db.prepare('SELECT * FROM coord_catalog').all() as unknown[];
+      const rows = db.prepare('SELECT * FROM coord_catalog').all();
       return rows
         .map((row) => parseCatalogRow(row))
         .sort((a, b) => {

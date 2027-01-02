@@ -172,7 +172,7 @@ export function backgroundTerminalEvents(
 
 function withAgentId(event: AgentEvent, agentId: string): AgentEvent {
   if (!carriesAgentId(event)) return event;
-  return { ...event, agentId } as AgentEvent;
+  return { ...event, agentId };
 }
 
 /**

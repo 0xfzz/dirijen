@@ -26,7 +26,7 @@ const INSPECTOR_SHEET_HEIGHT_CLASS = 'h-(--inspector-sheet-height) max-h-(--insp
 const INSPECTOR_SHEET_CONTENT_CLASS = 'h-auto min-h-72 max-h-(--inspector-sheet-height)';
 
 /** Viewport-share height for the compact inspector sheet, clamped under the top safe area. */
-export function inspectorSheetHeight(panelId: string | undefined): string {
+function inspectorSheetHeight(panelId: string | undefined): string {
   const px =
     (panelId === undefined ? undefined : INSPECTOR_SHEET_HEIGHT_PX[panelId]) ??
     DEFAULT_INSPECTOR_SHEET_HEIGHT_PX;

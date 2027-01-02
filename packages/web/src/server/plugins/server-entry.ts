@@ -27,5 +27,5 @@ export async function loadPluginServerModule(plugin: PluginEntryRef): Promise<Pl
   if (imported === null) return null;
   const candidate = imported['default'] ?? imported;
   if (typeof candidate !== 'object' || candidate === null) return null;
-  return candidate as PluginServerModule;
+  return candidate;
 }

@@ -31,7 +31,7 @@ const EXPECTED: Readonly<Record<BudgetDimension, string>> = {
   costUsd: 'a positive amount in USD',
 };
 
-export function assertBudgetSetting(dimension: BudgetDimension, value: BudgetSetting): void {
+function assertBudgetSetting(dimension: BudgetDimension, value: BudgetSetting): void {
   if (value === 'off' || VALID[dimension](value)) return;
   throw new CoordError('INVALID_STATE', `${dimension} budget must be ${EXPECTED[dimension]} or 'off'`);
 }

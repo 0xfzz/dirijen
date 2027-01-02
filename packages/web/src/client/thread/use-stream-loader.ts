@@ -34,7 +34,7 @@ export interface UseStreamLoaderOptions<TSnapshot> {
     token: StreamLoaderToken,
   ) => StreamLoaderApplyResult;
   /** Optional local-first seed read, run concurrently with `load`. */
-  readonly seed?: (key: string, token: StreamLoaderToken) => Promise<unknown> | unknown;
+  readonly seed?: (key: string, token: StreamLoaderToken) => unknown;
   /** Paint a non-undefined seed before the authoritative snapshot arrives. */
   readonly onSeed?: (key: string, seed: unknown, token: StreamLoaderToken) => void;
   /** Handle a live item when no load is in flight (after lag detection). */

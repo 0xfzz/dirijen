@@ -28,7 +28,7 @@ import {
   visibleMobileSlice,
 } from '../src/client/thread/panes.ts';
 import { buildSplitCandidates } from '../src/client/thread/split-candidates.ts';
-import { BrowserPage, findChromiumBinary } from './e2e-browser.ts';
+import { BrowserPage, requireChromium } from './e2e-browser.ts';
 import { demoSpec } from './fixtures/spec.ts';
 import { boot, createTestSession, post, subscribe } from './helpers.ts';
 
@@ -392,11 +392,8 @@ test('pane mutations stream live over /api/events for every open view', async (t
 test('browser e2e: deep links address sessions and saved panes by path, and a pane follows live edits', {
   timeout: 150_000,
 }, async (t) => {
-  const bin = findChromiumBinary();
-  if (bin === null) {
-    t.skip('No local Chromium binary found');
-    return;
-  }
+  const bin = requireChromium(t);
+  if (bin === null) return;
 
   const b = await boot({
     wrappers: { adapters: [], adapterSpecs: [] },
@@ -455,11 +452,8 @@ test('browser e2e: deep links address sessions and saved panes by path, and a pa
 test('browser e2e: workspace pane group opens up to 4 concurrent panes with 1 shared composer', {
   timeout: 150_000,
 }, async (t) => {
-  const bin = findChromiumBinary();
-  if (bin === null) {
-    t.skip('No local Chromium binary found');
-    return;
-  }
+  const bin = requireChromium(t);
+  if (bin === null) return;
 
   const b = await boot({
     wrappers: { adapters: [], adapterSpecs: [] },
@@ -872,11 +866,8 @@ test('ServerHookPipeline intercepts pane create, update, delete and allows plugi
 test('browser e2e: named pane setup supports grid templates, drag-drop/select, fullscreen, resize, independent session switching & settings restore', {
   timeout: 150_000,
 }, async (t) => {
-  const bin = findChromiumBinary();
-  if (bin === null) {
-    t.skip('No local Chromium binary found');
-    return;
-  }
+  const bin = requireChromium(t);
+  if (bin === null) return;
 
   const b = await boot({
     wrappers: { adapters: [], adapterSpecs: [] },
@@ -1154,11 +1145,8 @@ async function dispatchTouchSwipe(
 test('browser e2e: mobile pane swipe defaults to pane-bar only, respects no-swipe regions, and obeys swipe mode setting', {
   timeout: 150_000,
 }, async (t) => {
-  const bin = findChromiumBinary();
-  if (bin === null) {
-    t.skip('No local Chromium binary found');
-    return;
-  }
+  const bin = requireChromium(t);
+  if (bin === null) return;
 
   const b = await boot({
     wrappers: { adapters: [], adapterSpecs: [] },

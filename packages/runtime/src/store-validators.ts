@@ -70,7 +70,7 @@ function parseWithSchema<T>(kind: string, schema: Schema, value: unknown): Recor
   const parsed = v.safeParse(schema, value);
   if (parsed.success) return { ok: true, value: parsed.output as T };
   const issues: RecordValidationIssue[] = [];
-  flattenIssues(parsed.issues as readonly IssueLike[], issues);
+  flattenIssues(parsed.issues, issues);
   const unique: RecordValidationIssue[] = [];
   const seen = new Set<string>();
   for (const issue of issues) {

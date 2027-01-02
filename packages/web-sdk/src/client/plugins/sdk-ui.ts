@@ -107,7 +107,7 @@ export function createUiApi(ctx: SdkFactoryContext): UiApi {
   const { registerComponentOverrideInternal, registerSlotItemInternal } = createUiRegistrars(ctx);
   return {
     registerComponentOverride: registerComponentOverrideInternal,
-    registerSlotItem: (item) => registerSlotItemInternal(item as SlotItemInput),
+    registerSlotItem: (item) => registerSlotItemInternal(item),
     wrap: (targetId, wrapper, opts) =>
       registerComponentOverrideInternal({
         targetId,

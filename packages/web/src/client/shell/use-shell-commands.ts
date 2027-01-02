@@ -43,8 +43,8 @@ export function useShellCommands(deps: ShellCommandDeps): void {
       { surface: 'inspector', sessionId: session?.id, workspaceId: session?.workspaceId },
       {
         openPanel: (panelId) => {
-          inspectorStateRef.current = { open: true, tab: panelId as InspectorTab };
-          openDetailDrawer(panelId as InspectorTab);
+          inspectorStateRef.current = { open: true, tab: panelId };
+          openDetailDrawer(panelId);
         },
         close: () => {
           inspectorStateRef.current = { ...inspectorStateRef.current, open: false };
@@ -64,9 +64,7 @@ export function useShellCommands(deps: ShellCommandDeps): void {
           category: 'Inspector',
           handler: (ctx) => {
             const tab =
-              typeof ctx.args === 'string' && ctx.args !== ''
-                ? (ctx.args as InspectorTab)
-                : inspectorStateRef.current.tab;
+              typeof ctx.args === 'string' && ctx.args !== '' ? ctx.args : inspectorStateRef.current.tab;
             inspectorStateRef.current = { open: true, tab };
             openDetailDrawer(tab);
           },

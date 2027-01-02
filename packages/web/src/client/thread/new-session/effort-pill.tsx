@@ -14,7 +14,7 @@ import { cn } from '@dirijen/web-sdk/ui/utils';
 import { Brain, CaretDown } from '@phosphor-icons/react';
 
 /** Quick presets offered when the harness learns levels dynamically (custom text still allowed). */
-export const EFFORT_PRESETS: readonly EffortLevel[] = [
+const EFFORT_PRESETS: readonly EffortLevel[] = [
   { id: 'low', name: 'Low' },
   { id: 'medium', name: 'Medium' },
   { id: 'high', name: 'High' },

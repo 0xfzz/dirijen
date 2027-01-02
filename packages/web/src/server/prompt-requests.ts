@@ -11,7 +11,7 @@ export interface PromptAcceptedResponse {
   readonly state: string;
 }
 
-export type PromptRequestState = 'prepared' | 'in-flight' | 'accepted';
+type PromptRequestState = 'prepared' | 'in-flight' | 'accepted';
 
 interface PromptRequestIdentity {
   readonly sessionId: string;
@@ -23,7 +23,7 @@ interface PromptRequestClaim extends PromptRequestIdentity {
   readonly ownerToken: string;
 }
 
-export interface PromptRequestRecord extends PromptRequestClaim {
+interface PromptRequestRecord extends PromptRequestClaim {
   readonly id: number;
   readonly state: PromptRequestState;
   readonly createdAt: number;
@@ -319,7 +319,7 @@ export function fingerprintPromptRequest(input: {
   return sha256Hex(JSON.stringify(canonical(normalized, new Set())));
 }
 
-export interface PromptRequestExecution {
+interface PromptRequestExecution {
   readonly response: PromptAcceptedResponse;
   /** A post-runtime commit failure is reported separately; it never changes the accepted wire response. */
   readonly commitError?: unknown;

@@ -3,7 +3,7 @@
  * increases indefinitely. This limits test actions, never production behavior
  * or the lifecycle assertions evaluated on the reachable states.
  */
-export const MAX_ATTEMPTS_PER_PLUGIN = 2;
+const MAX_ATTEMPTS_PER_PLUGIN = 2;
 
 export interface BoundedActivationHistory {
   admit(operation: string, pluginId: string): boolean;

@@ -111,14 +111,5 @@ export const DEFAULT_HANDLE_OPEN_TIMEOUT_MS = RUNTIME_DEFAULTS.handles.openTimeo
 /** Default interrupt grace period before closing a live handle. */
 export const DEFAULT_INTERRUPT_GRACE_MS = RUNTIME_DEFAULTS.handles.interruptGraceMs;
 
-/** Default per-subscriber queue bound before a lag notice is injected. */
-export const DEFAULT_SUBSCRIBER_LIMIT = RUNTIME_DEFAULTS.bus.subscriberLimit;
-
 /** Default per-session bound on prompts waiting behind a running turn. */
 export const DEFAULT_MAX_QUEUED_PROMPTS = RUNTIME_DEFAULTS.turns.maxQueuedPrompts;
-
-/** Default bound on turn-iterator cleanup before giving up. */
-export const DEFAULT_TURN_CLEANUP_MS = RUNTIME_DEFAULTS.turns.iteratorCleanupMs;
-
-/** Default compiled-view cache bound per runtime. */
-export const DEFAULT_VIEW_CACHE_ENTRIES = RUNTIME_DEFAULTS.views.compiledCacheEntries;

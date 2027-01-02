@@ -22,7 +22,7 @@ export interface BudgetRecord {
   };
 }
 
-export const emptyBudgetRecord = (): BudgetRecord => ({
+const emptyBudgetRecord = (): BudgetRecord => ({
   settings: {},
   spend: NO_SPEND,
   adapters: [],

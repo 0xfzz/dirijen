@@ -47,11 +47,7 @@ export function ensureHostGlobals(): void {
     'react/jsx-dev-runtime': {
       Fragment: ReactJsxRuntime.Fragment,
       jsxDEV: (type: unknown, props: unknown, key: unknown, isStaticChildren?: boolean) =>
-        (isStaticChildren ? ReactJsxRuntime.jsxs : ReactJsxRuntime.jsx)(
-          type as never,
-          props as never,
-          key as never,
-        ),
+        (isStaticChildren ? ReactJsxRuntime.jsxs : ReactJsxRuntime.jsx)(type as never, props, key as never),
     },
     '@phosphor-icons/react/lib/context': { IconContext },
     '@dirijen/web-sdk': WebSdk,

@@ -12,7 +12,6 @@ import { defineAdapter } from '@dirijen/protocol/adapter';
 import { createDirijen } from '@dirijen/runtime';
 import {
   type CoordHooksPort,
-  type CoordMessage,
   type CoordService,
   type CoordServiceOptions,
   coordDbPath,
@@ -22,10 +21,10 @@ import {
 } from '../src/index.ts';
 
 /** Turn behaviour selected by model name. */
-export const FAKE_MODELS = ['ok', 'err', 'soft', 'cut', 'refuse', 'long', 'slow', 'hold'] as const;
+const FAKE_MODELS = ['ok', 'err', 'soft', 'cut', 'refuse', 'long', 'slow', 'hold'] as const;
 export type FakeModel = (typeof FAKE_MODELS)[number];
 
-export interface RecordedPrompt {
+interface RecordedPrompt {
   readonly model: string;
   readonly text: string;
 }
@@ -112,7 +111,7 @@ export interface WorldOptions {
   readonly usage?: Usage;
 }
 
-export async function createWorld(opts: WorldOptions = {}): Promise<World> {
+async function createWorld(opts: WorldOptions = {}): Promise<World> {
   const dir = mkdtempSync(join(tmpdir(), 'coord-world-'));
   const stateDir = join(dir, 'state');
   const prompts: RecordedPrompt[] = [];
@@ -220,5 +219,3 @@ export async function withWorld(opts: WorldOptions, body: (world: World) => Prom
     await world.close();
   }
 }
-
-export type { CoordMessage };

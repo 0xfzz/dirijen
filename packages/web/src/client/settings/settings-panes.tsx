@@ -3,7 +3,6 @@ import {
   type CommandDefinition,
   commandExtensionPoint,
   describeError,
-  type KeybindingRegistration,
   keybindingExtensionPoint,
   RECALL_DEFAULT_MAX_TOKENS,
   RECALL_MIN_MAX_TOKENS,
@@ -506,7 +505,7 @@ function useShortcutRows(): readonly ShortcutRow[] {
   const commands = useExtensionContributions<CommandDefinition>(commandExtensionPoint);
 
   return bindings.flatMap((entry) => {
-    const spec = entry.spec as KeybindingRegistration;
+    const spec = entry.spec;
     const command = commands.find((candidate) => candidate.spec.id === spec.commandId)?.spec;
     if (command === undefined) return [];
     // One row per chord; `pane.focusSlot` announces which slot via `args`.

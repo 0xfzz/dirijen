@@ -410,7 +410,7 @@ export function DetailPanel({
   useEffect(
     () =>
       subscribePanelSignals(registry.plugins, (panelId) => {
-        onSelectTab?.((panelId === 'tools' ? 'overview' : panelId) as InspectorTab);
+        onSelectTab?.(panelId === 'tools' ? 'overview' : panelId);
       }),
     [onSelectTab, registry],
   );
@@ -429,7 +429,7 @@ export function DetailPanel({
   return (
     <InspectorPanelTemplate
       activeTab={activeTab}
-      onSelectTab={(next) => onSelectTab?.(next as InspectorTab)}
+      onSelectTab={(next) => onSelectTab?.(next)}
       // The sheet's tab strip already names the panel, so it shares one row with the close button.
       headerTitle={compact ? undefined : <InspectorHeaderTitle plugin={plugin} activeBadge={activeBadge} />}
       rail={

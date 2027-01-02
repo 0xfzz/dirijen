@@ -428,7 +428,7 @@ export async function startServer(opts: StartOptions = {}): Promise<Running> {
       clientState,
       logBuffer,
       auth,
-      webRoot: join(HERE, 'public'),
+      webRoot: opts.webRoot ?? join(HERE, 'public'),
       cwd,
       version: serverVersion,
       startedAt,

@@ -69,7 +69,7 @@ export class BoundedLruCache<K, V> {
         (this.#maxWeight !== undefined && this.#totalWeight + weight > this.#maxWeight)) &&
       this.#map.size > 0
     ) {
-      const oldest = this.#map.keys().next().value as K | undefined;
+      const oldest = this.#map.keys().next().value;
       if (oldest === undefined) break;
       this.delete(oldest);
     }

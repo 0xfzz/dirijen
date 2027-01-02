@@ -40,7 +40,7 @@ import {
   visiblePinnedPanels,
 } from '../src/client/panels/panel-pins.ts';
 import { parsePorcelainBranchHeadersZ } from '../src/server/git/git-panel.ts';
-import { BrowserPage, findChromiumBinary } from './e2e-browser.ts';
+import { BrowserPage, requireChromium } from './e2e-browser.ts';
 import { demoSpec } from './fixtures/spec.ts';
 import { boot, createTestSession } from './helpers.ts';
 
@@ -415,14 +415,8 @@ test('parsePorcelainBranchHeadersZ reads branch, detached HEAD, upstream and ahe
 test('browser e2e: Files and Git Changes panels preview content and mention selected lines into composer', {
   timeout: 90_000,
 }, async (t) => {
-  const binary = findChromiumBinary();
-  if (binary === null) {
-    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
-      assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
-    }
-    t.skip('No Chromium binary installed locally');
-    return;
-  }
+  const binary = requireChromium(t);
+  if (binary === null) return;
 
   const repoDir = await mkdtemp(join(tmpdir(), 'dirijen-e2e-files-git-'));
   t.after(() => rm(repoDir, { recursive: true, force: true }));
@@ -636,11 +630,8 @@ test('browser e2e: Files and Git Changes panels preview content and mention sele
 test('browser e2e: Files viewer virtualizes large text and formats minified JSON without lag', {
   timeout: 90_000,
 }, async (t) => {
-  const binary = await findChromiumBinary();
-  if (binary === null) {
-    t.skip('No Chromium binary installed locally');
-    return;
-  }
+  const binary = requireChromium(t);
+  if (binary === null) return;
 
   const repoDir = await mkdtemp(join(tmpdir(), 'dirijen-e2e-large-files-'));
   t.after(() => rm(repoDir, { recursive: true, force: true }));
@@ -755,11 +746,8 @@ test('browser e2e: Files viewer virtualizes large text and formats minified JSON
 });
 
 test('browser e2e: Git panel expands multi-hunk gaps cleanly and loads untracked files beyond 40-file cap', async (t) => {
-  const binary = await findChromiumBinary();
-  if (binary === null) {
-    t.skip('No Chromium binary installed locally');
-    return;
-  }
+  const binary = requireChromium(t);
+  if (binary === null) return;
 
   const repoDir = await mkdtemp(join(tmpdir(), 'dirijen-e2e-git-untracked-'));
   t.after(() => rm(repoDir, { recursive: true, force: true }));
@@ -884,14 +872,8 @@ test('browser e2e: Git panel expands multi-hunk gaps cleanly and loads untracked
 test('browser e2e: file preview and git diff viewers scroll inside the panel instead of growing it', {
   timeout: 90_000,
 }, async (t) => {
-  const binary = findChromiumBinary();
-  if (binary === null) {
-    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
-      assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
-    }
-    t.skip('No Chromium binary installed locally');
-    return;
-  }
+  const binary = requireChromium(t);
+  if (binary === null) return;
 
   const repoDir = await mkdtemp(join(tmpdir(), 'dirijen-e2e-scroll-'));
   t.after(() => rm(repoDir, { recursive: true, force: true }));
@@ -1012,11 +994,8 @@ test('parseGitPatches preserves enclosing hunk context and formatMiddlePath keep
 });
 
 test('browser e2e: Files and Git panes are resizable on desktop, single-pane on mobile, and gutter-only for diff selection', async (t) => {
-  const binary = await findChromiumBinary();
-  if (binary === null) {
-    t.skip('No Chromium binary installed locally');
-    return;
-  }
+  const binary = requireChromium(t);
+  if (binary === null) return;
 
   const repoDir = await mkdtemp(join(tmpdir(), 'dirijen-e2e-responsive-files-git-'));
   t.after(() => rm(repoDir, { recursive: true, force: true }));
@@ -1157,14 +1136,8 @@ test('browser e2e: Files and Git panes are resizable on desktop, single-pane on 
 test('browser e2e: markdown highlights and source selections share the same mention pill and dismiss with native selection', {
   timeout: 90_000,
 }, async (t) => {
-  const binary = findChromiumBinary();
-  if (binary === null) {
-    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
-      assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
-    }
-    t.skip('No Chromium binary installed locally');
-    return;
-  }
+  const binary = requireChromium(t);
+  if (binary === null) return;
 
   const repoDir = await mkdtemp(join(tmpdir(), 'dirijen-e2e-selection-pill-'));
   t.after(() => rm(repoDir, { recursive: true, force: true }));

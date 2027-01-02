@@ -3,7 +3,7 @@ import { Plus, SquaresFour } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
 
 /** True only when the host explicitly reports a missing harness control plane. */
-export function harnessControlPlaneUnavailable(error: string | null): boolean {
+function harnessControlPlaneUnavailable(error: string | null): boolean {
   return error !== null && /control plane/i.test(error);
 }
 

@@ -89,7 +89,7 @@ export function coordinationErrorCopy(error: unknown): CoordinationErrorCopy {
       ? (error as { code: string }).code
       : undefined;
   if (code !== undefined && ERROR_COPY[code] !== undefined) {
-    return ERROR_COPY[code] as CoordinationErrorCopy;
+    return ERROR_COPY[code];
   }
   const message = describeError(error ?? 'Unknown error');
   return { title: 'Coordination error', message };

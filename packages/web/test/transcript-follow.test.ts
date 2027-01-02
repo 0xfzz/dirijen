@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BrowserPage, findChromiumBinary } from './e2e-browser.ts';
+import { BrowserPage, requireChromium } from './e2e-browser.ts';
 import { demoSpec } from './fixtures/spec.ts';
 import { boot, createTestSession } from './helpers.ts';
 
@@ -15,14 +15,8 @@ const EDITOR = `document.querySelector('[data-ui="composer-input"]')`;
 const DRAFT = 'alpha\nbravo\ncharlie\ndelta\necho';
 
 test('editing the draft neither drops nor forces follow-to-bottom', { timeout: 90_000 }, async (t) => {
-  const binary = findChromiumBinary();
-  if (binary === null) {
-    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
-      assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
-    }
-    t.skip('No Chromium binary installed locally');
-    return;
-  }
+  const binary = requireChromium(t);
+  if (binary === null) return;
 
   const booted = await boot({
     wrappers: { adapters: [], adapterSpecs: [] },

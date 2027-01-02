@@ -38,7 +38,6 @@ import {
   KANBAN_COLUMN_TONES,
   KANBAN_PRIORITIES,
   type KanbanActor,
-  type KanbanColumnTone,
   type KanbanFilter,
   type KanbanPriority,
   normalizeSettings,
@@ -327,7 +326,7 @@ function registerColumnRoutes(app: KanbanApp, ctx: PluginServerContext): void {
         upsertColumn(board, {
           id: body.id,
           title: body.title,
-          tone: body.tone as KanbanColumnTone | undefined,
+          tone: body.tone,
           wipLimit: body.wipLimit,
           index: body.index,
           expectedRevision: body.expectedRevision,

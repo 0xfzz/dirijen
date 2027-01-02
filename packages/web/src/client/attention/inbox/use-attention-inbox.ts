@@ -13,7 +13,7 @@ import { revealWhenMounted } from './reveal.ts';
 import { browserNotificationPorts, useAttentionNotifications } from './use-attention-notifications.ts';
 
 export const JUMP_NEXT_COMMAND_ID = 'attention.jumpNext';
-export const JUMP_NEXT_CHORD = 'mod+j';
+const JUMP_NEXT_CHORD = 'mod+j';
 
 export interface AttentionInboxOptions {
   readonly pending: readonly AttentionRequest[];

@@ -150,10 +150,10 @@ const bridgesByEvents = new WeakMap<object, CoordinationEventBridge>();
 
 /** Shared bridge for one event hub (one app client owns one hub). */
 export function coordinationBridgeFor(events: CoordinationEventSource): CoordinationEventBridge {
-  let bridge = bridgesByEvents.get(events as object);
+  let bridge = bridgesByEvents.get(events);
   if (bridge === undefined) {
     bridge = new CoordinationEventBridge({ events });
-    bridgesByEvents.set(events as object, bridge);
+    bridgesByEvents.set(events, bridge);
   }
   return bridge;
 }

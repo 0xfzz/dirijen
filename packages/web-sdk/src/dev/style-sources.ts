@@ -12,7 +12,7 @@ import { readJsonFileSync } from '@dirijen/platform';
 import { isRecord } from '../shared/primitives.ts';
 import type { ModuleLoaderPort } from './ports.ts';
 
-export const STYLE_SOURCE_KEY = 'dirijenStyleSource';
+const STYLE_SOURCE_KEY = 'dirijenStyleSource';
 
 const DEPENDENCY_FIELDS = ['dependencies', 'devDependencies', 'peerDependencies'] as const;
 

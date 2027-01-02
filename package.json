@@ -14,6 +14,11 @@
   "packageManager": "bun@1.5.0",
   "scripts": {
     "prepare": "git config core.hooksPath .githooks || true",
+    "doctor": "bun scripts/doctor.ts",
+    "dev": "bun scripts/dev.ts",
+    "test:fast": "bun run --filter '!@dirijen/web' --if-present test",
+    "check:deps": "bun audit --audit-level=high --ignore=GHSA-mrhx-c7xc-m3w5",
+    "test:changed": "bun test --changed --pass-with-no-tests --timeout 60000 --max-concurrency 4",
     "changeset": "changeset",
     "version:status": "changeset status",
     "version:packages": "changeset version && bun install",

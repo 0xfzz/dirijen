@@ -571,5 +571,5 @@ export async function loadBaseline(baselinePath: string): Promise<BoundaryBaseli
   if (typeof allowed !== 'object' || allowed === null) {
     throw new Error('baseline must contain an "allowed" object');
   }
-  return allowed as BoundaryBaseline;
+  return allowed;
 }

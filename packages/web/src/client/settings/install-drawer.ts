@@ -18,7 +18,7 @@ export interface InstallDrawerOptions {
   readonly installing: boolean;
   readonly installPath: string;
   readonly error: string | null;
-  readonly preview: unknown | null;
+  readonly preview: unknown;
   readonly installError?: string | null | undefined;
   /** Whether the drawer stays visible for path validation errors (plugins). */
   readonly showOnInstallError?: boolean | undefined;

@@ -406,7 +406,7 @@ function parseSpawnOptionsField(raw: unknown): AgentSpawnOptions | undefined | n
     return null;
   }
   const stringField = (key: (typeof stringKeys)[number]): string | undefined =>
-    typeof record[key] === 'string' ? (record[key] as string) : undefined;
+    typeof record[key] === 'string' ? record[key] : undefined;
   const role = stringField('role');
   const name = stringField('name');
   const baseRef = stringField('baseRef');
@@ -419,7 +419,7 @@ function parseSpawnOptionsField(raw: unknown): AgentSpawnOptions | undefined | n
     ...(workspaceMode !== undefined ? { workspaceMode: workspaceMode as AgentWorkspaceMode } : {}),
     ...(baseRef !== undefined ? { baseRef } : {}),
     ...(fromParticipantId !== undefined ? { fromParticipantId } : {}),
-    ...(dependsOnRaw !== undefined ? { dependsOn: dependsOnRaw as readonly string[] } : {}),
+    ...(dependsOnRaw !== undefined ? { dependsOn: dependsOnRaw } : {}),
     ...(typeof includeDirty === 'boolean' ? { includeDirty } : {}),
     ...(effort !== undefined ? { effort } : {}),
     ...(permissionMode !== undefined ? { permissionMode } : {}),

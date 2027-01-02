@@ -18,11 +18,6 @@ export interface DetachDeps {
   readonly now: () => number;
 }
 
-/** Whether `participant` is a root coordinator currently without a session. */
-export function isDetachedSeat(participant: Participant): boolean {
-  return isRootCoordinator(participant) && participant.sessionId === null;
-}
-
 /**
  * Release the seat from its (gone) session. A running or blocked turn can never
  * finish, so the seat parks in `waiting`. Returns the detached coordinator, or

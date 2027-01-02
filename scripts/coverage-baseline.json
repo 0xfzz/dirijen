@@ -1,0 +1,45 @@
+{
+  "tolerance": 0.5,
+  "packages": {
+    "protocol": {
+      "lines": 98.01,
+      "funcs": 95.89
+    },
+    "platform": {
+      "lines": 77.88,
+      "funcs": 70.21
+    },
+    "harness-kit": {
+      "lines": 85.63,
+      "funcs": 85.74
+    },
+    "runtime": {
+      "lines": 94.98,
+      "funcs": 94.51
+    },
+    "coordination": {
+      "lines": 90.3,
+      "funcs": 91.25
+    },
+    "exec": {
+      "lines": 97.85,
+      "funcs": 97.49
+    },
+    "acp": {
+      "lines": 96.8,
+      "funcs": 96.09
+    },
+    "cli": {
+      "lines": 81.22,
+      "funcs": 84.28
+    },
+    "web-sdk": {
+      "lines": 90.6,
+      "funcs": 86.57
+    },
+    "web": {
+      "lines": 65.79,
+      "funcs": 60.47
+    }
+  }
+}

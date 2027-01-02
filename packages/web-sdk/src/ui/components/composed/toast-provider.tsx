@@ -131,8 +131,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             onMouseLeave={() => armTimer(item.id, item.variant)}
             onFocus={() => clearTimer(item.id)}
             onBlur={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget as Node | null))
-                armTimer(item.id, item.variant);
+              if (!event.currentTarget.contains(event.relatedTarget)) armTimer(item.id, item.variant);
             }}
           >
             {item.message}

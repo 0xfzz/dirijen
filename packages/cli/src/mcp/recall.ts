@@ -5,13 +5,7 @@
  * closes it when the server exits. Works without a host bridge while another
  * Dirijen host holds the state lock.
  */
-import type {
-  AgentAdapter,
-  RecallScope,
-  SessionFilter,
-  SessionSearchQuery,
-  SessionViewOptions,
-} from '@dirijen/protocol';
+import type { AgentAdapter, SessionFilter, SessionSearchQuery, SessionViewOptions } from '@dirijen/protocol';
 import { errorMessage } from '@dirijen/protocol';
 import { createDirijenReadOnly } from '@dirijen/runtime';
 import { parseCount, parseViewRequest } from '../cli/parsing.ts';
@@ -101,7 +95,7 @@ async function searchRecall(dirijen: RecallDirijenPort, args: Record<string, unk
     ...(pattern !== undefined ? { pattern } : {}),
     ...(mode !== undefined ? { mode } : {}),
     ...(scope === 'cwd' || scope === 'workspace' || scope === 'repo' || scope === 'all'
-      ? { scope: scope as RecallScope }
+      ? { scope: scope }
       : {}),
     ...(cwdArg !== undefined ? { cwd: cwdArg } : {}),
     ...(adapterArg !== undefined ? { adapterId: adapterArg } : {}),

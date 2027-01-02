@@ -93,9 +93,7 @@ export function replyCommandFor(message: MessageLike): string {
 export function pendingAskSummary(message: MessageLike): PendingAskSummary {
   const pairs = messageOptionPairs(message);
   const delegatedAllowed =
-    typeof message.meta?.['delegatedAllowed'] === 'boolean'
-      ? (message.meta['delegatedAllowed'] as boolean)
-      : undefined;
+    typeof message.meta?.['delegatedAllowed'] === 'boolean' ? message.meta['delegatedAllowed'] : undefined;
   return {
     messageId: message.id,
     kind: message.kind,

@@ -21,7 +21,7 @@ import {
 /** The row holding the host default; no participant id can collide with it. */
 const HOST_DEFAULT_KEY = '*';
 
-export interface Exhaustion {
+interface Exhaustion {
   /** The run in the payment chain that is out, which may not be the one asked about. */
   readonly rootId: ParticipantId;
   readonly dimension: BudgetDimension;

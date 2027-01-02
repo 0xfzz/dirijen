@@ -65,6 +65,7 @@ Core stores sessions, attention requests, and the event log in `core_*` tables i
 | `--skip-integration-hooks` | — (flag only) | `false` | Integrate participant work without git hooks |
 | — | `DIRIJEN_WEB_ALLOWED_HOSTS` | — | Extra `Host` names accepted with `--no-auth` (comma-separated) |
 | `--safe-mode` | `DIRIJEN_WEB_SAFE_MODE` | `false` | Boot only the trusted bundled `builtin` plugin tier; workspace/user plugins stay skipped |
+| `--web-root` | — | `packages/web/public` | Folder of built client files to serve; command line only |
 | `--plugin` | `DIRIJEN_WEB_PLUGIN_DIRS` | — | Additional plugin directory / root (repeatable CLI flag or comma-separated env var) |
 | `--adapter` | `DIRIJEN_ADAPTERS` | — | Additional adapter module/specifier (repeatable CLI flag or comma-separated env var) |
 | `--adapter-dir` | `DIRIJEN_WEB_ADAPTER_DIRS` | — | Additional adapter directory / root (repeatable CLI flag or comma-separated env var) |

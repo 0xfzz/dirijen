@@ -7,13 +7,13 @@
  * local session tokens without coupling auth routes to a specific relay vendor.
  */
 
-export interface RelayExchangeRequest {
+interface RelayExchangeRequest {
   readonly assertion: string;
   readonly clientId: string;
   readonly scope?: readonly string[];
 }
 
-export interface RelayExchangeResult {
+interface RelayExchangeResult {
   readonly sessionToken: string;
   readonly expiresAt: number;
   readonly relayId: string;

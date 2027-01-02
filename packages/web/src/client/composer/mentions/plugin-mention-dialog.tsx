@@ -26,7 +26,7 @@ import { PuzzlePiece } from '@phosphor-icons/react';
 import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { buildPluginPickerReference } from './mention-references.ts';
 
-export type PluginMentionDialogClient = {
+type PluginMentionDialogClient = {
   readonly agentToolsPlugins?: PluginsApi['agentToolsPlugins'] | undefined;
 };
 

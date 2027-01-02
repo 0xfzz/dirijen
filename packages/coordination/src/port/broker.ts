@@ -11,7 +11,6 @@ import {
   type CoordRun,
   type CoordStateEntry,
   type Participant,
-  type ParticipantId,
 } from '../types.ts';
 import { COORDINATION_PORT_VERSION, type CoordinationPort } from './contract.ts';
 import { joinParticipants } from './join.ts';
@@ -94,7 +93,7 @@ export function createBrokerCoordination(client: CoordClient): CoordinationPort 
             });
             return {
               headSeq: status.headSeq,
-              participants: status.participants.filter((p) => wanted.includes(p.id as ParticipantId)),
+              participants: status.participants.filter((p) => wanted.includes(p.id)),
             };
           },
           async waitForChange(afterSeq, wanted, timeoutMs) {

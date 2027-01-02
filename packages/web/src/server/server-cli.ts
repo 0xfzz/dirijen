@@ -126,6 +126,8 @@ export function resolveCliStartOptions(
   const timeoutArg = argValue(argv, timeoutFlag);
   const hostArg = argValue(argv, '--host') ?? envConfig.host;
   const stateDirArg = argValue(argv, '--state-dir') ?? envConfig.stateDir;
+  // Argv-only: a workspace `.env` must never choose which files are served.
+  const webRootArg = argValue(argv, '--web-root');
   const passwordArg = argValue(argv, '--password') ?? envConfig.password;
   const passwordFileArg = argValue(argv, '--password-file') ?? envConfig.passwordFile;
   const tokenArg = argValue(argv, '--token') ?? envConfig.token;
@@ -155,6 +157,7 @@ export function resolveCliStartOptions(
     ...(port !== undefined ? { port } : {}),
     ...(hostArg !== undefined ? { host: hostArg } : {}),
     ...(stateDirArg !== undefined ? { stateDir: paths.resolve(cwd, stateDirArg) } : {}),
+    ...(webRootArg !== undefined ? { webRoot: paths.resolve(cwd, webRootArg) } : {}),
     ...(passwordArg !== undefined ? { password: passwordArg } : {}),
     ...(passwordFileArg !== undefined ? { passwordFile: paths.resolve(cwd, passwordFileArg) } : {}),
     ...(tokenArg !== undefined ? { token: tokenArg } : {}),

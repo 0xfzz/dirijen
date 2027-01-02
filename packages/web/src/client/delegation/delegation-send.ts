@@ -9,7 +9,7 @@ export type DelegationSendPlan =
   | { readonly kind: 'blocked'; readonly message: string }
   | { readonly kind: 'delegate' };
 
-export function isDelegateReference(reference: PromptReference): boolean {
+function isDelegateReference(reference: PromptReference): boolean {
   return reference.kind === 'agent-session' && reference.sessionId !== undefined;
 }
 

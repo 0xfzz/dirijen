@@ -3,7 +3,6 @@ import {
   createContext,
   Fragment,
   isValidElement,
-  type ReactElement,
   type ReactNode,
   useContext,
   useId,
@@ -73,7 +72,7 @@ export function Field({
     isValidElement<FieldChildProps>(children) &&
     children.type !== Fragment &&
     (typeof children.type !== 'string' || NATIVE_CONTROL_TAGS.has(children.type));
-  const childProps = canInjectDirectChild ? (children.props as FieldChildProps) : undefined;
+  const childProps = canInjectDirectChild ? children.props : undefined;
   const controlId = htmlFor ?? childProps?.id ?? generatedId;
   const hasError = error !== undefined && error !== null && error !== '';
   const hasHint = hint !== undefined && hint !== '';
@@ -95,7 +94,7 @@ export function Field({
       .join(' ') || undefined;
 
   const content = canInjectDirectChild
-    ? cloneElement(children as ReactElement<FieldChildProps>, {
+    ? cloneElement(children, {
         id: controlId,
         ...(mergedDescribedBy === undefined ? {} : { 'aria-describedby': mergedDescribedBy }),
         ...(hasError ? { 'aria-invalid': true } : {}),

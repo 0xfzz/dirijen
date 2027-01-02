@@ -13,8 +13,7 @@ import type { Delegation, DelegationEvent, DelegationPatch, DelegationSessionPor
 
 export const DELEGATION_RESULT_MAX_CHARS = 4000;
 
-export const delegationRequestId = (delegation: Pick<Delegation, 'id'>): string =>
-  `delegation:${delegation.id}`;
+const delegationRequestId = (delegation: Pick<Delegation, 'id'>): string => `delegation:${delegation.id}`;
 
 const clip = (reply: string): Pick<Delegation, 'resultSummary' | 'resultTruncated'> => ({
   resultSummary: reply === '' ? null : reply.slice(0, DELEGATION_RESULT_MAX_CHARS),

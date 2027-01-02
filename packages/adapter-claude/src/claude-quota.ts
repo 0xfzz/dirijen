@@ -67,7 +67,7 @@ function resolveFetch(ctx: AdapterCtx, opts: ClaudeQuotaOptions): QuotaFetch {
       'claude quota requires an injected fetch (AdapterCtx.fetch or fetchImpl)',
     );
   }
-  return injected as QuotaFetch;
+  return injected;
 }
 
 /** Keys that are not plan windows: opt-in credit spend, not an allowance. */

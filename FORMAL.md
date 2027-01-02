@@ -35,7 +35,7 @@ node_modules/.bin/tla packages/runtime/formal/policy.tla.ts -noGenerateSpecTE -s
 |---|---|---|
 | `bun run formal:affected`, and CI on a push or pull request | affected ones since the last push where formal passed (or PR base), 120 s each; CI skips 0, shards >20 across up to 4 runners, stops each shard at 15 min | violated, invalid |
 | `bun run formal` | all, or the paths you name | violated, invalid, inconclusive |
-| `.github/workflows/formal-nightly.yml` (nightly, or started by hand) | all, in 4 shards | violated, invalid, inconclusive |
+| `.github/workflows/nightly.yml` (nightly, or started by hand) | all, in 4 shards | violated, invalid, inconclusive |
 
 A model is affected when the changes since the main branch (or `--since=<ref>`) touch a file it imports, directly or indirectly, a type it imports, or a source file its comments name. A change to the runner or to the `tla` version affects every model.
 

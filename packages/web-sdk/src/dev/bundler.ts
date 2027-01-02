@@ -226,7 +226,10 @@ function resolveBunBuildGlobal(): BunBuildGlobal | null {
   const build = Reflect.get(candidate, 'build');
   if (typeof build !== 'function') return null;
   return {
-    build: (options) => Reflect.apply(build, candidate, [options]) as ReturnType<BunBuildGlobal['build']>,
+    build: (options) => {
+      const output: ReturnType<BunBuildGlobal['build']> = Reflect.apply(build, candidate, [options]);
+      return output;
+    },
   };
 }
 

@@ -12,7 +12,7 @@ export interface SqlRunResult {
 }
 
 export interface SqlStatement {
-  get(...params: unknown[]): unknown | undefined;
+  get(...params: unknown[]): unknown;
   all(...params: unknown[]): unknown[];
   run(...params: unknown[]): SqlRunResult;
 }

@@ -304,7 +304,7 @@ export interface CreateClientPluginSdkOptions {
   runtime?: ClientRuntime;
   displayAdapter?: DisplayAdapter;
   pluginId?: string;
-  layer?: PluginLayer | string;
+  layer?: PluginLayer | (string & {});
   /** Explicit grants; when omitted the host grant store for `pluginId` is used. */
   capabilities?: readonly PluginCapability[];
   client?: Pick<WireClient, 'call' | 'openSseStream'> & Partial<Pick<WireClient, 'openBinaryStream'>>;

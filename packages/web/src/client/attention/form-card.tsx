@@ -284,7 +284,7 @@ function MultiEnumField({
   onChange,
   onBlur,
 }: FieldRenderProps) {
-  const selected = Array.isArray(value) ? (value as string[]) : [];
+  const selected = Array.isArray(value) ? value : [];
   const labelId = `${controlId}-label`;
   const errorId = shownError === null ? undefined : `${controlId}-error`;
   return (

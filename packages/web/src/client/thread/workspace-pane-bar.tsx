@@ -565,5 +565,3 @@ function PaneBar({
     </>
   );
 }
-
-export { ComposerTargetStrip } from '../composer/crown/composer-target-strip.tsx';

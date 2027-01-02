@@ -8,21 +8,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Message } from '@dirijen/web-sdk';
-import { BrowserPage, findChromiumBinary } from './e2e-browser.ts';
+import { BrowserPage, requireChromium } from './e2e-browser.ts';
 import { demoSpec } from './fixtures/spec.ts';
 import { boot, createTestSession, ensureTestWorkspace, post, waitForState } from './helpers.ts';
-
-function chromiumOrSkip(t: { skip: (message?: string) => void }): string | null {
-  const binary = findChromiumBinary();
-  if (binary === null) {
-    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
-      assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
-    }
-    t.skip('No Chromium binary installed locally');
-    return null;
-  }
-  return binary;
-}
 
 const nativeMessage = (id: string, role: 'user' | 'assistant', text: string): Message =>
   ({ id, sessionId: 'native', seq: 0, at: 0, role, blocks: [{ type: 'text', text }] }) as Message;
@@ -114,7 +102,7 @@ const waitForLoadingEarlier = (browser: BrowserPage): Promise<boolean> =>
   );
 
 test('browser e2e: virtualized wheel scrolling keeps height stable and mounts incrementally', async (t) => {
-  const binary = chromiumOrSkip(t);
+  const binary = requireChromium(t);
   if (binary === null) return;
 
   const spec = {
@@ -205,7 +193,7 @@ test('browser e2e: virtualized wheel scrolling keeps height stable and mounts in
 });
 
 test('browser e2e: compact Show earlier reveals locally hidden rows with visible movement', async (t) => {
-  const binary = chromiumOrSkip(t);
+  const binary = requireChromium(t);
   if (binary === null) return;
 
   const booted = await boot({
@@ -339,7 +327,7 @@ test('browser e2e: compact Show earlier reveals locally hidden rows with visible
 });
 
 test('browser e2e: explicit Load earlier visibly reveals each older page (non-virtual)', async (t) => {
-  const binary = chromiumOrSkip(t);
+  const binary = requireChromium(t);
   if (binary === null) return;
 
   const calls: Array<string | undefined> = [];
@@ -437,7 +425,7 @@ test('browser e2e: explicit Load earlier visibly reveals each older page (non-vi
 });
 
 test('browser e2e: explicit Load earlier in virtual mode reveals the new page, is single-flight, and mounts incrementally', async (t) => {
-  const binary = chromiumOrSkip(t);
+  const binary = requireChromium(t);
   if (binary === null) return;
 
   const calls: Array<string | undefined> = [];
@@ -546,7 +534,7 @@ test('browser e2e: explicit Load earlier in virtual mode reveals the new page, i
 });
 
 test('browser e2e: active streaming follows the bottom until the reader scrolls up, then Jump to latest resumes following', async (t) => {
-  const binary = chromiumOrSkip(t);
+  const binary = requireChromium(t);
   if (binary === null) return;
 
   const booted = await boot({
@@ -668,7 +656,7 @@ test('browser e2e: active streaming follows the bottom until the reader scrolls 
 });
 
 test('browser e2e: virtualized active streaming follows the bottom and unpins cleanly', async (t) => {
-  const binary = chromiumOrSkip(t);
+  const binary = requireChromium(t);
   if (binary === null) return;
 
   const spec = {
@@ -779,7 +767,7 @@ test('browser e2e: virtualized active streaming follows the bottom and unpins cl
 });
 
 test('browser e2e: inactive session reactivation reloads events that arrived while hidden', async (t) => {
-  const binary = chromiumOrSkip(t);
+  const binary = requireChromium(t);
   if (binary === null) return;
 
   const booted = await boot({
@@ -888,7 +876,7 @@ test('browser e2e: inactive session reactivation reloads events that arrived whi
 });
 
 test('browser e2e: an in-flight older-page request is dropped when switching sessions', async (t) => {
-  const binary = chromiumOrSkip(t);
+  const binary = requireChromium(t);
   if (binary === null) return;
 
   const calls: string[] = [];
@@ -1002,7 +990,7 @@ test('browser e2e: an in-flight older-page request is dropped when switching ses
 });
 
 test('browser e2e: View on a running background task opens its folded activity group', async (t) => {
-  const binary = chromiumOrSkip(t);
+  const binary = requireChromium(t);
   if (binary === null) return;
 
   const grouped = {

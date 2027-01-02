@@ -12,7 +12,7 @@ import {
   createDirijenCustomBlock,
   type DirijenBlockPrompt,
 } from '@dirijen/protocol/prompt-block';
-import type { AgentAttachOptions, AgentSpawnOptions, PromptReference } from './prompt-reference.ts';
+import type { AgentSpawnOptions, PromptReference } from './prompt-reference.ts';
 import type { AutoSettleMode, CostTier, WorkspaceMode } from './vocabularies.ts';
 
 export const COORDINATION_MENTIONS_TAG = 'dirijen_coordination_mentions';
@@ -181,7 +181,7 @@ export function coordinationMentionTemplateEntryOfReference(
   if (reference.kind === 'agent-session') {
     const session = trimmed(reference.sessionId);
     if (session === undefined) return null;
-    const options = (reference.agentOptions ?? {}) as AgentAttachOptions;
+    const options = reference.agentOptions ?? {};
     return entryFromSource('attach', {
       ref: reference.id,
       session,

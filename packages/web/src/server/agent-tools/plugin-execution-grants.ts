@@ -35,7 +35,7 @@ export type PluginGrantDecision =
       readonly nextStep: string;
     };
 
-export type PluginGrantMode = 'read-write' | 'read-only';
+type PluginGrantMode = 'read-write' | 'read-only';
 
 export interface EffectivePluginGrant {
   readonly tools: readonly string[];

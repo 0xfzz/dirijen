@@ -26,7 +26,7 @@ const definedFields = (window: QuotaWindow): Partial<QuotaWindow> => {
   for (const [field, value] of Object.entries(window)) {
     if (value !== undefined) reported[field] = value;
   }
-  return reported as Partial<QuotaWindow>;
+  return reported;
 };
 
 /**

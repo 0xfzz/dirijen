@@ -72,7 +72,7 @@ function dependencyToken(value: unknown, tracker: DependencyTracker): string {
     }
     return `symbol:${id}`;
   }
-  const object = value as object;
+  const object = value;
   let id = tracker.objectIds.get(object);
   if (id === undefined) {
     id = nextIdentity(tracker);

@@ -84,7 +84,7 @@ export function patchSessionFromEvent(session: Session, item: StreamItem): Sessi
     const event = item.event;
     switch (event.type) {
       case 'session.state':
-        return { ...session, state: event.state as Session['state'], updatedAt: item.at };
+        return { ...session, state: event.state, updatedAt: item.at };
       case 'session.model': {
         const next: Session = { ...session, updatedAt: item.at };
         if (event.model === null) delete next.model;

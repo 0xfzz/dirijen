@@ -15,7 +15,6 @@ import type {
   CanvasMeasurementPort,
   CanvasRendererPort,
   ColorResolverPort,
-  EditorKeyboardEvent,
   IdGeneratorPort,
   ImageLoaderPort,
   KeyboardPort,
@@ -144,7 +143,7 @@ function createDomKeyboardPort(): KeyboardPort {
   return {
     subscribeKeyDown(listener) {
       const handler = (event: KeyboardEvent): void => {
-        listener(event as EditorKeyboardEvent);
+        listener(event);
       };
       window.addEventListener('keydown', handler);
       return () => window.removeEventListener('keydown', handler);

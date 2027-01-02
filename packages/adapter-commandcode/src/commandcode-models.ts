@@ -22,7 +22,7 @@ export function commandCodeModelCatalogRoot(env?: Record<string, string>, homeDi
   );
 }
 
-export interface CommandCodeCatalogEntry {
+interface CommandCodeCatalogEntry {
   readonly name?: string | undefined;
   readonly contextWindow?: number | undefined;
 }
@@ -45,7 +45,7 @@ function catalogRow(item: unknown): { keys: string[]; entry: CommandCodeCatalogE
 }
 
 /** Catalogue rows by lower-cased id and alias. */
-export function parseCommandCodeCatalog(raw: unknown): Map<string, CommandCodeCatalogEntry> {
+function parseCommandCodeCatalog(raw: unknown): Map<string, CommandCodeCatalogEntry> {
   const entries = new Map<string, CommandCodeCatalogEntry>();
   const file = obj(raw);
   if (!file) return entries;
@@ -65,7 +65,7 @@ export function parseCommandCodeCatalogNames(raw: unknown): Map<string, string> 
 }
 
 /** Every cached catalogue merged, the newest winning. */
-export async function readCommandCodeCatalog(
+async function readCommandCodeCatalog(
   env?: Record<string, string>,
   ctx?: AdapterCtx,
 ): Promise<Map<string, CommandCodeCatalogEntry>> {
@@ -111,7 +111,7 @@ export async function readCommandCodeCatalogNames(
 }
 
 /** Add the catalogue's display name and window to the listed ids. */
-export function applyCommandCodeCatalog(
+function applyCommandCodeCatalog(
   models: Model[],
   catalog: ReadonlyMap<string, CommandCodeCatalogEntry>,
 ): Model[] {

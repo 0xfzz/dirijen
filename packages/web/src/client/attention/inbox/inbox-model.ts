@@ -16,7 +16,7 @@ function compareText(a: string, b: string): number {
 }
 
 /** Longest-waiting first; ids break ties so the order never depends on arrival. */
-export function compareByWait(a: WaitingAsk, b: WaitingAsk): number {
+function compareByWait(a: WaitingAsk, b: WaitingAsk): number {
   return a.createdAt - b.createdAt || compareText(a.sessionId, b.sessionId) || compareText(a.id, b.id);
 }
 

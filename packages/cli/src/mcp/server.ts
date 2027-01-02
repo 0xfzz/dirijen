@@ -37,16 +37,16 @@ import {
 } from './protocol.ts';
 import { type SkillsService, skillGetResult, skillListResult } from './skills.ts';
 
-export const DEFAULT_MCP_MAX_FRAME_BYTES = 1024 * 1024;
-export const DEFAULT_MCP_MAX_CONCURRENT_REQUESTS = 8;
-export const DEFAULT_MCP_MAX_PENDING_REQUESTS = 32;
+const DEFAULT_MCP_MAX_FRAME_BYTES = 1024 * 1024;
+const DEFAULT_MCP_MAX_CONCURRENT_REQUESTS = 8;
+const DEFAULT_MCP_MAX_PENDING_REQUESTS = 32;
 
 export interface RegisteredMcpTool {
   readonly spec: McpToolSpec;
   readonly handler: McpToolHandler;
 }
 
-export type ToolDescriptionResolver = (
+type ToolDescriptionResolver = (
   context: McpToolContext,
 ) => Promise<ReadonlyMap<string, string>> | ReadonlyMap<string, string>;
 

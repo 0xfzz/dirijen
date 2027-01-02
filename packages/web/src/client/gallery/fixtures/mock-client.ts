@@ -54,7 +54,7 @@ const GALLERY_PLUGIN_SNAPSHOT: PluginSnapshot = {
   grantedCaps: [],
 };
 
-export const GALLERY_AGENT_TOOL_PLUGINS: readonly PluginAgentToolPluginDto[] = [
+const GALLERY_AGENT_TOOL_PLUGINS: readonly PluginAgentToolPluginDto[] = [
   {
     id: 'example-home-camera',
     displayName: 'Example Home Camera',
@@ -84,7 +84,7 @@ export const GALLERY_AGENT_TOOL_PLUGINS: readonly PluginAgentToolPluginDto[] = [
   },
 ];
 
-export const GALLERY_RECIPES: readonly CoordinationRecipeDto[] = [
+const GALLERY_RECIPES: readonly CoordinationRecipeDto[] = [
   {
     id: 'council',
     name: 'Council',
@@ -609,8 +609,8 @@ export function createGalleryEventHub(): EventHub {
 
   return {
     subscribe(listener) {
-      listeners.add(listener as (item: never) => void);
-      return () => listeners.delete(listener as (item: never) => void);
+      listeners.add(listener);
+      return () => listeners.delete(listener);
     },
     observeStatus(listener) {
       statusListeners.add(listener);

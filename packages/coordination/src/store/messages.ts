@@ -109,9 +109,7 @@ export function createMessagesStore(ctx: CoordStoreContext): CoordMessagesStore 
       }
       const where = clauses.length > 0 ? ` WHERE ${clauses.join(' AND ')}` : '';
       const limit = filter.limit !== undefined ? ` LIMIT ${Math.max(1, Math.floor(filter.limit))}` : '';
-      const rows = db
-        .prepare(`SELECT * FROM coord_messages${where} ORDER BY seq ASC${limit}`)
-        .all(...params) as unknown[];
+      const rows = db.prepare(`SELECT * FROM coord_messages${where} ORDER BY seq ASC${limit}`).all(...params);
       return rows.map((row) => parseMessage(row));
     },
 
@@ -199,7 +197,7 @@ export function createMessagesStore(ctx: CoordStoreContext): CoordMessagesStore 
       const limit = filter.limit !== undefined ? ` LIMIT ${Math.max(1, Math.floor(filter.limit))}` : '';
       const rows = db
         .prepare(`SELECT * FROM coord_messages WHERE ${clauses.join(' AND ')} ORDER BY seq ASC${limit}`)
-        .all(...params) as unknown[];
+        .all(...params);
       return rows.map((row) => parseMessage(row));
     },
 

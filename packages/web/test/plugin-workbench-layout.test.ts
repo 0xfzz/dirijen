@@ -14,7 +14,7 @@ import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildPlugin } from '@dirijen/web-sdk/dev';
-import { BrowserPage, findChromiumBinary } from './e2e-browser.ts';
+import { BrowserPage, requireChromium } from './e2e-browser.ts';
 import { boot } from './helpers.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -43,6 +43,7 @@ interface OverlayMetrics {
   selectWidth: number | null;
   toolbarHeight: number | null;
   submitButtons: number;
+  running: boolean;
   startButtons: number;
   h1: string | null;
   main: boolean;
@@ -67,6 +68,7 @@ const MEASURE_OVERLAY = (slot: string): string => `(() => {
     selectWidth: select ? Math.round(select.getBoundingClientRect().width) : null,
     toolbarHeight: toolbar ? Math.round(toolbar.getBoundingClientRect().height) : null,
     submitButtons: root ? root.querySelectorAll('form button[type="submit"]').length : 0,
+    running: root?.querySelector('[data-running="true"]') != null,
     startButtons: root
       ? [...root.querySelectorAll('button')].filter((b) =>
           /^(Start mirror|Restart mirror|Switch device)$/.test(text(b)),
@@ -79,14 +81,8 @@ const MEASURE_OVERLAY = (slot: string): string => `(() => {
 })()`;
 
 test('plugin workbench layout: full-page overlays fill viewport and controls stay usable', async (t) => {
-  const binary = findChromiumBinary();
-  if (binary === null) {
-    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
-      assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
-    }
-    t.skip('No Chromium binary installed locally');
-    return;
-  }
+  const binary = requireChromium(t);
+  if (binary === null) return;
 
   const tmpRoot = await mkdtemp(join(HERE, '.workbench-layout-'));
   t.after(() => rm(tmpRoot, { recursive: true, force: true }));
@@ -145,7 +141,13 @@ test('plugin workbench layout: full-page overlays fill viewport and controls sta
             metrics.inputWidth !== null && metrics.inputWidth >= 192,
             `browser address input should stay >= 12rem (got ${String(metrics.inputWidth)}px at ${viewport.width}px)`,
           );
-          assert.equal(metrics.submitButtons, 1, 'browser has exactly one primary Open/Go submit CTA');
+          // The full-page route starts Chromium by itself, and the Open button
+          // only exists while it is stopped, so the expectation follows the state.
+          assert.equal(
+            metrics.submitButtons,
+            metrics.running ? 0 : 1,
+            `browser has one Open submit CTA when stopped and none when running (running: ${metrics.running})`,
+          );
         } else {
           assert.ok(
             metrics.selectWidth !== null && metrics.selectWidth >= 192,

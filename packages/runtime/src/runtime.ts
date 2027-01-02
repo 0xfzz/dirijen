@@ -12,7 +12,7 @@ import {
   type MediaStorePort,
   type SqlDriver,
 } from '@dirijen/platform';
-import type { AdapterCtx, AgentAdapter, Dirijen, DirijenOptions } from '@dirijen/protocol';
+import type { AdapterCtx, Dirijen, DirijenOptions } from '@dirijen/protocol';
 import { createAttentionRouter, removePendingAttention } from './attention.ts';
 import { createBus } from './bus.ts';
 import { createFacade } from './facade.ts';
@@ -64,7 +64,7 @@ export async function createDirijen(opts: DirijenRuntimeOptions = {}): Promise<D
   // asks whether a harness can return a session's text.
   const registry = createRegistry();
   for (const adapter of opts.adapters ?? []) {
-    registry.register(adapter as AgentAdapter, 'user');
+    registry.register(adapter, 'user');
   }
 
   const store =

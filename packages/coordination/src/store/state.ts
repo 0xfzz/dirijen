@@ -86,7 +86,7 @@ export function createStateStore(
       const limit = listOpts.limit !== undefined ? ` LIMIT ${Math.max(1, Math.floor(listOpts.limit))}` : '';
       const rows = db
         .prepare(`SELECT * FROM coord_state WHERE ${clauses.join(' AND ')} ORDER BY key ASC${limit}`)
-        .all(...params) as unknown[];
+        .all(...params);
       return rows.map((row) => parseStateRow(row));
     },
 

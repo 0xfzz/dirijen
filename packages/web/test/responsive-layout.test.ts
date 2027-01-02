@@ -14,7 +14,7 @@ import {
 } from '@dirijen/web-sdk/client';
 import { buttonVariants } from '../../web-sdk/src/ui/components/ui/button.tsx';
 import { BOTTOM_SHEET_SURFACE } from '../../web-sdk/src/ui/lib/control-classes.ts';
-import { BrowserPage, findChromiumBinary } from './e2e-browser.ts';
+import { BrowserPage, requireChromium } from './e2e-browser.ts';
 import { demoSpec } from './fixtures/spec.ts';
 import { boot, createTestSession, post, waitForState } from './helpers.ts';
 
@@ -209,14 +209,8 @@ const CHECK_LAYOUT_EXPR = `(() => {
 test('browser e2e: UI stays overflow-free and legible across phones, landscape, tablet, and tight splits', {
   timeout: 90_000,
 }, async (t) => {
-  const binary = findChromiumBinary();
-  if (binary === null) {
-    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
-      assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
-    }
-    t.skip('No Chromium binary installed locally');
-    return;
-  }
+  const binary = requireChromium(t);
+  if (binary === null) return;
 
   const workDir = await mkdtemp(join(tmpdir(), 'dirijen-resp-'));
   await execFileAsync('git', ['-C', workDir, 'init']);

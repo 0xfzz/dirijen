@@ -87,7 +87,7 @@ export const addSpend = (a: Spend, b: Spend): Spend => ({
 const count = (value: number | undefined): number =>
   value !== undefined && Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
 
-export function readUsage(usage: Usage | undefined, profile: UsageProfile): Reading {
+function readUsage(usage: Usage | undefined, profile: UsageProfile): Reading {
   if (usage === undefined) return NOTHING;
   const { inputTokens, outputTokens, costUsd } = usage;
   const hasTokens = inputTokens !== undefined || outputTokens !== undefined;

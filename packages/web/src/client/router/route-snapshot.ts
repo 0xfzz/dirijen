@@ -33,7 +33,7 @@ export interface RouteSnapshotResolution {
 }
 
 /** Parse one `pathname + search` location and keep its hash alongside it. */
-export function nextRouteSnapshot(location: string, hash: string): RouteSnapshot {
+function nextRouteSnapshot(location: string, hash: string): RouteSnapshot {
   const pathname = location.split('?')[0] ?? '/';
   const search = location.slice(pathname.length);
   return { route: parseRoute(pathname, search), location, hash };

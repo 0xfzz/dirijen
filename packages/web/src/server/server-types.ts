@@ -39,6 +39,8 @@ export interface StartOptions {
   cwd?: string;
   /** Home directory for user-level state/discovery; defaults to `HOME`/`USERPROFILE`/`os.homedir()`. */
   homeDir?: string;
+  /** Folder of built client files to serve; defaults to this package's `public/`. */
+  webRoot?: string;
   /** Where core persists sessions, auth families, attachments, and the event log. Defaults to `<home>/.dirijen`. */
   stateDir?: string;
   /** Passphrase verified at `/api/auth/login` to issue access + refresh tokens. */

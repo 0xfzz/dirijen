@@ -25,7 +25,7 @@ export function wrapRawDatabase(raw: RawDatabase): SqlDatabase {
     prepare(sql: string): SqlStatement {
       const stmt = raw.prepare(sql);
       return {
-        get(...params: unknown[]): unknown | undefined {
+        get(...params: unknown[]): unknown {
           const row = stmt.get(...params);
           return row === null ? undefined : row;
         },

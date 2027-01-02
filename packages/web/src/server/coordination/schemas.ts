@@ -156,15 +156,11 @@ export const sendBodySchema = v.object({
   onBusy: v.optional(v.picklist(['queue', 'steer'])),
 });
 
-export const recipeScopeSchema = v.picklist(['user', 'workspace']);
+const recipeScopeSchema = v.picklist(['user', 'workspace']);
 
 export const recipeListQuerySchema = v.object({
   cwd: v.optional(v.string()),
   scope: v.optional(recipeScopeSchema),
-});
-
-export const recipeGetQuerySchema = v.object({
-  cwd: v.optional(v.string()),
 });
 
 export const recipeScopeQuerySchema = v.object({
@@ -172,7 +168,7 @@ export const recipeScopeQuerySchema = v.object({
   scope: v.optional(recipeScopeSchema),
 });
 
-export const recipeReferenceInputSchema = v.object({
+const recipeReferenceInputSchema = v.object({
   path: v.pipe(v.string(), v.minLength(1)),
   content: v.string(),
 });

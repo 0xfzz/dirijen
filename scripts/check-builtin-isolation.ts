@@ -158,7 +158,7 @@ async function loadWorkspace() {
     if (isConcreteAdapter) {
       const adapterManifest = await readJson<AdapterManifest>(
         join(PACKAGES_ROOT, entry.name, 'dirijen.adapter.json'),
-      ).catch(() => ({}) as AdapterManifest);
+      ).catch(() => ({}));
       concreteAdapters.push({
         dir: entry.name,
         name: manifest.name,

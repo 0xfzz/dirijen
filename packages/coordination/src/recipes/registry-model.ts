@@ -109,7 +109,7 @@ export function stripFrontmatter(content: string): string {
   return match === null ? content : content.slice(match[0].length);
 }
 
-export function normalizeSingleLine(value: string): string {
+function normalizeSingleLine(value: string): string {
   return value
     .replace(/[\r\n]+/g, ' ')
     .replace(/\s{2,}/g, ' ')

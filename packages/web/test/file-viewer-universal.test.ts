@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { classifyFile, isVisualSourceFilename, mimeTypeFor } from '@dirijen/web-sdk';
-import { BrowserPage, findChromiumBinary } from './e2e-browser.ts';
+import { BrowserPage, requireChromium } from './e2e-browser.ts';
 import { demoSpec } from './fixtures/spec.ts';
 import { boot } from './helpers.ts';
 
@@ -140,11 +140,8 @@ test('static server serves pdf worker chunk with immutable cache and compatible 
 test('browser e2e: universal file viewer renders PDF, ZIP, EML, SVG, unknown text/binary, zooms, and preserves mentions on desktop and 320px mobile', {
   timeout: 150_000,
 }, async (t) => {
-  const bin = findChromiumBinary();
-  if (bin === null) {
-    t.skip('No local Chromium binary found');
-    return;
-  }
+  const bin = requireChromium(t);
+  if (bin === null) return;
 
   const workDir = await mkdtemp(join(tmpdir(), 'dirijen-universal-preview-'));
   t.after(() => rm(workDir, { recursive: true, force: true }));

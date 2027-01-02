@@ -210,7 +210,7 @@ export function parsePluginMentionData(
   if (rawTools !== undefined && (!Array.isArray(rawTools) || !rawTools.every((t) => typeof t === 'string'))) {
     return undefined;
   }
-  const tools = sanitizeTools(rawTools as readonly string[] | undefined);
+  const tools = sanitizeTools(rawTools);
   return { pluginId, scope, mode, tools };
 }
 

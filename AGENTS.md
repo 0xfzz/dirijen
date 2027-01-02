@@ -46,6 +46,8 @@ Run workspace formatting, lint, typecheck, and test checks before finishing chan
 bun run verify
 ```
 
+Setup, the dev server, and what the git hooks and CI run are in [`README.md#develop`](README.md#develop).
+
 Formal verification models live under `packages/*/formal/*.tla.ts` and `plugins/*/formal/*.tla.ts`. After changing code, run `bun run formal:affected` (Node 26 required) and update any model that `bun run check` reports as stale; never accept a review you did not do or weaken a rule to pass. `bun run formal` runs every model. See [`FORMAL.md`](FORMAL.md).
 
 Follow any package-level `AGENTS.md` and `README.md` instructions when working inside a specific workspace package.

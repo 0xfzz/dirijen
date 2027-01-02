@@ -20,13 +20,13 @@ export const RECIPE_MAX_DESCRIPTION_LENGTH = 280;
 export const RECIPE_MAX_VERSION_LENGTH = 32;
 export const RECIPE_MAX_SKILL_BYTES = 64 * 1024;
 export const RECIPE_MAX_SIDECAR_BYTES = 128 * 1024;
-export const RECIPE_VIEWER_KIND_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
+const RECIPE_VIEWER_KIND_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
 
 const RESERVED_BUILTIN_IDS: ReadonlySet<string> = new Set(RECIPE_RESERVED_IDS);
 export const COST_TIER_OPTIONS: readonly CatalogCostTier[] = ['free', 'economy', 'standard', 'frontier'];
 const PHASE_DEFAULT = ['execution', 'closed'] as const;
 
-export function normalizeRecipeLine(value: string): string {
+function normalizeRecipeLine(value: string): string {
   return value
     .replace(/[\r\n]+/g, ' ')
     .replace(/\s{2,}/g, ' ')
@@ -34,7 +34,7 @@ export function normalizeRecipeLine(value: string): string {
 }
 
 /** True when a bundle-relative reference path is a permitted `references/<name>.md` file. */
-export function isValidRecipeReferencePath(path: string): boolean {
+function isValidRecipeReferencePath(path: string): boolean {
   if (path === 'SKILL.md') return false;
   if (!path.startsWith('references/')) return false;
   if (path.includes('\\') || path.includes('\0')) return false;
@@ -48,7 +48,7 @@ function utf8ByteLength(value: string): number {
 }
 
 /** Mirrors the server's `formatSkillMd` output so the SKILL.md cap is checked before save. */
-export function recipeSkillMdForDraft(draft: RecipeDraft): string {
+function recipeSkillMdForDraft(draft: RecipeDraft): string {
   const id = draft.id.trim();
   const name = normalizeRecipeLine(draft.name) || id;
   const description = normalizeRecipeLine(draft.description) || name;
@@ -68,7 +68,7 @@ export function recipeSkillMdForDraft(draft: RecipeDraft): string {
 }
 
 /** Mirrors the server's `recipe.json` sidecar so its cap is checked before save. */
-export function recipeSidecarForDraft(draft: RecipeDraft): string {
+function recipeSidecarForDraft(draft: RecipeDraft): string {
   return JSON.stringify({
     kind: 'dirijen.recipe',
     schemaVersion: 1,

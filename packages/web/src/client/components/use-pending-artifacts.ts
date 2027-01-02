@@ -24,7 +24,7 @@ import type { useToast } from '@dirijen/web-sdk/ui';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 /** Reactive subscription to pending composer artifacts + dead-target cleanup. */
-export function usePendingArtifacts(): readonly PendingComposerArtifact[] {
+function usePendingArtifacts(): readonly PendingComposerArtifact[] {
   const runtime = useClientRuntime();
   const items = useSyncExternalStore(
     subscribeComposerArtifacts,
@@ -202,7 +202,7 @@ export function useOnboardingPendingArtifacts() {
   };
 }
 
-export interface AttachedPendingBatch {
+interface AttachedPendingBatch {
   readonly attachments: PromptAttachmentInput[];
   readonly references: PromptReference[];
   readonly contextBlocks: string[];
@@ -214,7 +214,7 @@ export interface AttachedPendingBatch {
  * their attachment envelopes and prompt references. Failed items remain in
  * the pending queue so nothing is lost.
  */
-export async function attachPendingArtifactsToNewSession(
+async function attachPendingArtifactsToNewSession(
   attachmentsApi: AttachmentsApi,
   sessionId: string,
   staged: readonly PendingComposerArtifact[],

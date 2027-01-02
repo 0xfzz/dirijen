@@ -8,13 +8,9 @@
 import {
   type Address,
   CoordError,
-  type CoordRunState,
   type CoordService,
-  type CostTier,
-  type IntegrateStrategy,
   type MessageId,
   type ParticipantId,
-  type ParticipantState,
 } from '@dirijen/coordination';
 import { isChannelAddress, RECIPE_EVENT_PREFIX } from '@dirijen/web-sdk';
 import type { ServerHookPipeline } from '@dirijen/web-sdk/server';
@@ -67,7 +63,7 @@ export function createCoordinationRoutesModule(
             ...(q.cwd !== undefined ? { cwd: q.cwd } : {}),
             ...(q.onlyReady !== undefined ? { onlyReady: parseBoolQuery(q.onlyReady, 'onlyReady') } : {}),
             ...(q.capability !== undefined ? { capability: q.capability } : {}),
-            ...(q.maxCostTier !== undefined ? { maxCostTier: q.maxCostTier as CostTier } : {}),
+            ...(q.maxCostTier !== undefined ? { maxCostTier: q.maxCostTier } : {}),
           });
           return c.json({ entries });
         });
@@ -79,10 +75,8 @@ export function createCoordinationRoutesModule(
           const recommendation = await service.catalog.recommend(
             {
               capabilities: body.capabilities,
-              ...(body.maxCostTier !== undefined ? { maxCostTier: body.maxCostTier as CostTier } : {}),
-              ...(body.preferredCostTier !== undefined
-                ? { preferredCostTier: body.preferredCostTier as CostTier }
-                : {}),
+              ...(body.maxCostTier !== undefined ? { maxCostTier: body.maxCostTier } : {}),
+              ...(body.preferredCostTier !== undefined ? { preferredCostTier: body.preferredCostTier } : {}),
               ...(body.adapterId !== undefined ? { adapterId: body.adapterId } : {}),
               ...(body.excludeProfiles !== undefined ? { excludeProfiles: body.excludeProfiles } : {}),
             },
@@ -182,7 +176,7 @@ export function createCoordinationRoutesModule(
           ...(q.rootId !== undefined ? { rootId: q.rootId as ParticipantId } : {}),
           ...parentIdFilter,
           ...(q.role !== undefined ? { role: q.role } : {}),
-          ...(q.state !== undefined ? { state: q.state as ParticipantState } : {}),
+          ...(q.state !== undefined ? { state: q.state } : {}),
         });
         return c.json({ participants });
       });
@@ -237,7 +231,7 @@ export function createCoordinationRoutesModule(
         const runs = await service.runs.list({
           ...(q.cwd !== undefined ? { cwd: q.cwd } : {}),
           ...(q.kind !== undefined ? { kind: q.kind } : {}),
-          ...(q.state !== undefined ? { state: q.state as CoordRunState } : {}),
+          ...(q.state !== undefined ? { state: q.state } : {}),
           ...(limit !== undefined && Number.isFinite(limit) ? { limit } : {}),
         });
         return c.json({ runs });
@@ -295,7 +289,7 @@ export function createCoordinationRoutesModule(
           const run = await service.runs.update(rootId, {
             ...(body.kind !== undefined ? { kind: body.kind } : {}),
             ...(body.title !== undefined ? { title: body.title } : {}),
-            ...(body.state !== undefined ? { state: body.state as CoordRunState } : {}),
+            ...(body.state !== undefined ? { state: body.state } : {}),
             ...(body.deadlineAt !== undefined ? { deadlineAt: body.deadlineAt } : {}),
             ...(body.meta !== undefined ? { meta: body.meta } : {}),
           });
@@ -307,14 +301,10 @@ export function createCoordinationRoutesModule(
         const rootId = c.req.param('rootId') as ParticipantId;
         const body = await parseJsonBody(c, closeRunSchema);
         return runCoordRoute(async () => {
-          const run = await service.runs.close(
-            rootId,
-            (body.state ?? 'completed') as Exclude<CoordRunState, 'active'>,
-            {
-              ...(body.cancelActive !== undefined ? { cancelActive: body.cancelActive } : {}),
-              ...(body.reason !== undefined ? { reason: body.reason } : {}),
-            },
-          );
+          const run = await service.runs.close(rootId, body.state ?? 'completed', {
+            ...(body.cancelActive !== undefined ? { cancelActive: body.cancelActive } : {}),
+            ...(body.reason !== undefined ? { reason: body.reason } : {}),
+          });
           return c.json({ run });
         });
       });
@@ -362,9 +352,7 @@ export function createCoordinationRoutesModule(
         const sessionRuns = service.store.listRunsByOriginSessionId(sessionId);
         const activeRun = sessionRuns.find((run) => run.state === 'active');
         const fallbackParticipant = service.store.getParticipantBySessionId(sessionId);
-        const rootId = (activeRun?.id ?? sessionRuns[0]?.id ?? fallbackParticipant?.rootId) as
-          | ParticipantId
-          | undefined;
+        const rootId = activeRun?.id ?? sessionRuns[0]?.id ?? fallbackParticipant?.rootId;
         if (rootId === undefined) {
           return c.json({
             sessionId,
@@ -505,7 +493,7 @@ export function createCoordinationRoutesModule(
         const body = await parseJsonBody(c, integrateBodySchema);
         return runCoordRoute(async () => {
           const result = await service.integrateWorkspace(id, {
-            strategy: body.strategy as IntegrateStrategy,
+            strategy: body.strategy,
             ...(body.keepConflict !== undefined ? { keepConflict: body.keepConflict } : {}),
             ...(body.keepWorktree !== undefined ? { keepWorktree: body.keepWorktree } : {}),
             ...(body.dryRun !== undefined ? { dryRun: body.dryRun } : {}),

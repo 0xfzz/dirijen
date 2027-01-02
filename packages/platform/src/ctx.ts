@@ -18,7 +18,7 @@ export const platformFetch: FetchLike = (url, init) => {
   const requestInit: RequestInit = {};
   if (init?.method !== undefined) requestInit.method = init.method;
   if (init?.headers !== undefined) {
-    requestInit.headers = init.headers as NonNullable<RequestInit['headers']>;
+    requestInit.headers = init.headers;
   }
   if (init?.body !== undefined) {
     requestInit.body =

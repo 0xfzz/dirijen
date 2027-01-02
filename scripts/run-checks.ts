@@ -19,6 +19,7 @@ const STEPS = [
   'bun run lint:shadcn',
   'bun run lint:ui',
   'bun run lint:typeaware --quiet',
+  'bun run check:dead-code',
   'bun scripts/check-strict.ts',
   'bun scripts/check-builtin-isolation.ts',
   'bun scripts/check-fs-boundary.ts',
@@ -55,6 +56,8 @@ const STEPS = [
   'bun scripts/check-server-bundles.ts',
   'bun scripts/check-commit-msg.ts --self-test',
   'bun test ./scripts/check-formal-model-selection.ts',
+  'bun test ./scripts/coverage-strict.test.mjs',
+  'bun scripts/doctor.ts --self-test',
   'bun scripts/check-formal-freshness.ts --self-test',
   'bun scripts/check-formal-freshness.ts',
 ] as const;

@@ -11,7 +11,7 @@ import type { SidebarViewHostRenderContext, SidebarViewHostSpec } from './builti
  * is confined to this boundary.
  */
 export function sidebarViewHostSpec(spec: SidebarViewSpec): SidebarViewHostSpec {
-  return spec as SidebarViewHostSpec;
+  return spec;
 }
 
 export function renderSidebarViewToolbar(

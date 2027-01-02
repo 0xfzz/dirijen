@@ -270,7 +270,7 @@ export function openAcpProcess(ctx: AdapterCtx, opts: AcpProcessOptions): AcpPro
       // with none open it is dropped, never queued as an anonymous finish.
       let resolved = event;
       if (resolved.type === 'task.finished' && resolved.taskId === '') {
-        const oldest = openTasks.values().next().value as string | undefined;
+        const oldest = openTasks.values().next().value;
         if (oldest === undefined) return;
         resolved = { ...resolved, taskId: oldest };
       }

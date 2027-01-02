@@ -36,5 +36,5 @@ export function buildAttentionRequest(input: RaiseInput, id: string, createdAt: 
     createdAt,
     ...(expiresAt !== undefined ? { expiresAt } : {}),
     canDefer: input.draft.canDefer ?? false,
-  } as AttentionRequest;
+  };
 }

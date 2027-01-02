@@ -43,7 +43,7 @@ export function toolInputFileChanges(block: ToolCallBlock): ToolFileChange[] {
 }
 
 /** The command a shell call ran, from its input, when the harness sent no subject. */
-export function inferToolSubject(block: ToolCallBlock): ToolSubject | undefined {
+function inferToolSubject(block: ToolCallBlock): ToolSubject | undefined {
   const command = pickString(asRecord(block.input, 0, false), COMMAND_KEYS);
   if (command === undefined || command.trim() === '') return undefined;
   return { type: 'command', command };

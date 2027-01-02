@@ -25,7 +25,7 @@ import { sourceBadgeVariant } from '../../coordination/recipe-source-badge.ts';
 import { buildRecipePickerReference } from './mention-references.ts';
 import { handlePickerNavigationKey } from './picker-keyboard.ts';
 
-export type RecipeMentionDialogClient = {
+type RecipeMentionDialogClient = {
   readonly coordinationRecipes?: CoordinationApi['coordinationRecipes'] | undefined;
 };
 

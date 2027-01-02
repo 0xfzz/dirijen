@@ -59,7 +59,7 @@ export class AquariumStore {
   #saveStatus: AquariumSaveStatus = { state: 'idle' };
   #saveInFlight = false;
   #pendingSave: PendingAquariumSave | null = null;
-  #lastPersistenceError: unknown | undefined;
+  #lastPersistenceError: unknown;
   readonly #now: () => number;
   readonly #rng: (() => number) | undefined;
   #disposed = false;

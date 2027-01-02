@@ -1,5 +1,5 @@
 import { isVisualSourceFilename, TEXT_PREVIEW_MAX_BYTES } from '@dirijen/web-sdk';
-import { type FilePreviewContributionSpec, filePreviewerExtensionPoint } from '@dirijen/web-sdk/client';
+import { filePreviewerExtensionPoint } from '@dirijen/web-sdk/client';
 import { renderWithPluginSdk, useExtensionContributions } from '@dirijen/web-sdk/client/plugins/react';
 import { Alert, AlertDescription, PluginErrorBoundary } from '@dirijen/web-sdk/ui';
 import { formatFileSize } from '@dirijen/web-sdk/ui/format';
@@ -199,7 +199,7 @@ function ensureBuiltinFilePreviewers(): void {
       layer: 'builtin',
       priority: 0,
       order: index * 10,
-      spec: adapter as FilePreviewContributionSpec,
+      spec: adapter,
     });
   });
 }
@@ -212,7 +212,7 @@ export function useFilePreviewRegistry(overrideRegistry?: FilePreviewRegistry): 
   return useMemo(() => {
     if (overrideRegistry !== undefined) return overrideRegistry;
     const adapters: FilePreviewAdapter[] = contributions.map((contribution) => {
-      if (contribution.layer === 'builtin') return contribution.spec as FilePreviewAdapter;
+      if (contribution.layer === 'builtin') return contribution.spec;
       const spec = contribution.spec;
       return {
         id: spec.id,

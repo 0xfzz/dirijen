@@ -276,7 +276,7 @@ export function createScopeRuntime(): ScopeRuntime {
         instance,
       };
       const list = providers.get(token.id) ?? [];
-      list.push(entry as CapabilityEntry);
+      list.push(entry);
       providers.set(token.id, list);
       emitScopeChange();
 
@@ -286,7 +286,7 @@ export function createScopeRuntime(): ScopeRuntime {
         active = false;
         const current = providers.get(token.id);
         if (!current) return;
-        const idx = current.indexOf(entry as CapabilityEntry);
+        const idx = current.indexOf(entry);
         if (idx >= 0) current.splice(idx, 1);
         if (current.length === 0) providers.delete(token.id);
         emitScopeChange();

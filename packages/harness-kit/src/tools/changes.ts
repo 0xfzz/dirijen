@@ -100,7 +100,7 @@ export function toolFileChangesFromInput(value: unknown, opts: ToolChangeOptions
     return [editChange(path, oldText, newText)];
   }
   for (const key of keys.diffText) {
-    const patch = typeof value[key] === 'string' ? (value[key] as string) : undefined;
+    const patch = typeof value[key] === 'string' ? value[key] : undefined;
     const fromPatch = changesFromPatchString(patch, path, formats);
     if (fromPatch.length > 0) return fromPatch;
   }
@@ -174,7 +174,7 @@ export function toolFileChangesFromResult(
   }
   if (out.length > 0) return out;
   for (const key of keys.diffText) {
-    const patch = typeof value[key] === 'string' ? (value[key] as string) : undefined;
+    const patch = typeof value[key] === 'string' ? value[key] : undefined;
     const parsed = changesFromPatchString(patch, path, formats);
     if (parsed.length > 0) return parsed;
   }

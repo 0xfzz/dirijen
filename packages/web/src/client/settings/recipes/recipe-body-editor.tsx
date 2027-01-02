@@ -80,7 +80,7 @@ export function RecipeBodyEditorHost({
           active.spec.render({
             recipe,
             draft: fieldValue,
-            onChange: (patch) => onChange(patch as Partial<RecipeDraft>),
+            onChange: (patch) => onChange(patch),
           }),
         )}
       </div>

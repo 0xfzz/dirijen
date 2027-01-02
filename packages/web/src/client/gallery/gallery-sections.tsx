@@ -29,7 +29,7 @@ import {
   WorkspaceShowcase,
 } from './gallery-workspace.tsx';
 
-export const GALLERY_PRIMITIVE_FILES = [
+const GALLERY_PRIMITIVE_FILES = [
   'alert',
   'badge',
   'button',
@@ -59,7 +59,7 @@ export const GALLERY_PRIMITIVE_FILES = [
   'tooltip',
 ] as const;
 
-export const GALLERY_COMPONENT_FILES = [
+const GALLERY_COMPONENT_FILES = [
   'attachment-strip',
   'choice-chips',
   'copy-button',
@@ -85,8 +85,6 @@ export const GALLERY_COMPONENT_FILES = [
   'workbench-meta-bar',
   'workbench-toolbar',
 ] as const;
-
-export { GALLERY_WORKSPACE_SECTIONS } from './gallery-workspace.tsx';
 
 export type GallerySectionId =
   | 'all'

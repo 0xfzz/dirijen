@@ -125,10 +125,7 @@ export interface AgentToolHandlerContext {
   readonly state: AgentToolState;
 }
 
-export type AgentToolHandler = (
-  args: unknown,
-  context: AgentToolHandlerContext,
-) => unknown | Promise<unknown>;
+export type AgentToolHandler = (args: unknown, context: AgentToolHandlerContext) => unknown;
 
 /** Plugin-facing `ctx.agentTools` facade. */
 export interface PluginAgentToolsAccess {

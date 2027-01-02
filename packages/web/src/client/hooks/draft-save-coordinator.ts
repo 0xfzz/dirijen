@@ -29,7 +29,7 @@ export function createDraftSaveCoordinator({
   delayMs = 300,
 }: {
   readonly save: (body: DraftSaveBody) => Promise<unknown>;
-  readonly onError: (error: unknown | null) => void;
+  readonly onError: (error: unknown) => void;
   readonly delayMs?: number;
 }): DraftSaveCoordinator {
   let revision = 0;

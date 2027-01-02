@@ -16,7 +16,7 @@ export function releaseEvictedToolCalls(
 }
 
 /** The result of offering one native message to an incremental history window. */
-export interface NativeHistoryAdmission {
+interface NativeHistoryAdmission {
   /** Whether the message was admitted before the exclusive cursor boundary. */
   accepted: boolean;
   /** Payloads no longer retained, either over the cap or beyond the cursor. */

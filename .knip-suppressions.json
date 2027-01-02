@@ -61,11 +61,6 @@
         "agyToolFormats": {}
       }
     },
-    "packages/adapter-claude/src/claude-mcp.ts": {
-      "exports": {
-        "installClaudeMcpServer": {}
-      }
-    },
     "packages/adapter-claude/src/claude-quota.ts": {
       "types": {
         "QuotaFetch": {},
@@ -339,7 +334,6 @@
     },
     "packages/cli/src/mcp/protocol.ts": {
       "exports": {
-        "JSON_RPC_INVALID_REQUEST": {},
         "JSON_RPC_PARSE_ERROR": {},
         "jsonToolResult": {}
       },
@@ -384,11 +378,6 @@
         "RECALL_MCP_DEPRECATION": {}
       }
     },
-    "packages/coordination/src/broker/server.ts": {
-      "exports": {
-        "DEFAULT_MAX_CONCURRENT_PER_SOCKET": {}
-      }
-    },
     "packages/coordination/src/participant/coordinator.ts": {
       "types": {
         "RootCoordinatorRunOptions": {}
@@ -422,16 +411,6 @@
     "packages/coordination/src/types/primitives.ts": {
       "duplicates": {
         "COORD_SCOPES|ALL_COORD_SCOPES": {}
-      }
-    },
-    "packages/coordination/src/watch/handlers.ts": {
-      "types": {
-        "WatchParticipantControlPort": {},
-        "WatchSchedulerPort": {},
-        "WatchServicesPort": {},
-        "WatchStreamStatePort": {},
-        "WatchSubscriptionPort": {},
-        "WatchTimePort": {}
       }
     },
     "packages/exec/test/helpers/help.ts": {
@@ -476,12 +455,6 @@
       },
       "types": {
         "MarkToolId": {}
-      }
-    },
-    "packages/plugin-annotation/src/editor-panel.tsx": {
-      "types": {
-        "AnnotationDesignPanelActions": {},
-        "AnnotationDesignPanelModel": {}
       }
     },
     "packages/plugin-annotation/src/geometry.ts": {
@@ -839,12 +812,8 @@
       "exports": {
         "REPO_ROOT": {},
         "buildReport": {},
-        "evaluateBudget": {},
         "formatReportMarkdown": {},
         "round4": {}
-      },
-      "types": {
-        "BenchStatus": {}
       }
     },
     "packages/web/src/client/attention/card-shell.tsx": {
@@ -1039,47 +1008,6 @@
         "toneClass": {}
       }
     },
-    "packages/web/src/client/coordination/lifecycle/crew-creature.tsx": {
-      "exports": {
-        "roleFlairIcon": {}
-      },
-      "types": {
-        "CrewLabelsMode": {}
-      }
-    },
-    "packages/web/src/client/coordination/lifecycle/crew-glance-card.tsx": {
-      "types": {
-        "CrewGlanceCardPager": {}
-      }
-    },
-    "packages/web/src/client/coordination/lifecycle/live-crew-lifecycle.tsx": {
-      "exports": {
-        "CREW_AUTO_PILL_GRACE_MS": {}
-      },
-      "types": {
-        "CrewPlacement": {}
-      }
-    },
-    "packages/web/src/client/coordination/lifecycle/model-core.ts": {
-      "exports": {
-        "RUN_KIND_LABELS": {}
-      }
-    },
-    "packages/web/src/client/coordination/lifecycle/model-format.ts": {
-      "exports": {
-        "TECHNICAL_LINE_PREFIXES": {}
-      }
-    },
-    "packages/web/src/client/coordination/lifecycle/preferences.ts": {
-      "exports": {
-        "CREW_PREFERENCES_STORAGE_KEY": {}
-      },
-      "types": {
-        "CrewLabels": {},
-        "CrewMode": {},
-        "CrewSettled": {}
-      }
-    },
     "packages/web/src/client/coordination/participant-detail-model.ts": {
       "types": {
         "ParticipantDetailModel": {}
@@ -1207,14 +1135,6 @@
         "DisplayShowcase": {}
       }
     },
-    "packages/web/src/client/gallery/gallery-page.tsx": {
-      "exports": {
-        "GALLERY_COMPONENT_FILES": {},
-        "GALLERY_PRIMITIVE_FILES": {},
-        "GALLERY_SECTIONS": {},
-        "GALLERY_WORKSPACE_SECTIONS": {}
-      }
-    },
     "packages/web/src/client/gallery/gallery-sections.tsx": {
       "types": {
         "GallerySectionRenderContext": {}
@@ -1263,7 +1183,6 @@
     },
     "packages/web/src/client/hooks/app-context.tsx": {
       "exports": {
-        "useAttachmentsApi": {},
         "useAttentionApi": {}
       }
     },
@@ -1318,8 +1237,7 @@
     },
     "packages/web/src/client/lib/harness-meta.tsx": {
       "exports": {
-        "FALLBACK_HARNESS_ICON": {},
-        "resolveHarnessMeta": {}
+        "FALLBACK_HARNESS_ICON": {}
       },
       "types": {
         "HarnessMetaInput": {}
@@ -1534,7 +1452,6 @@
     },
     "packages/web/src/client/settings/settings-panes.tsx": {
       "exports": {
-        "SettingRow": {},
         "formatChord": {}
       }
     },
@@ -1623,16 +1540,7 @@
     },
     "packages/web/src/client/thread/controls/mcp-servers-list.tsx": {
       "exports": {
-        "countMcpIssues": {},
-        "useSessionMcp": {}
-      }
-    },
-    "packages/web/src/client/thread/controls/model-control.tsx": {
-      "exports": {
-        "ModelPickerBody": {}
-      },
-      "types": {
-        "ModelPickerBodyProps": {}
+        "countMcpIssues": {}
       }
     },
     "packages/web/src/client/thread/controls/model-picker.tsx": {
@@ -1654,14 +1562,8 @@
         "userTextOf": {}
       }
     },
-    "packages/web/src/client/thread/new-session/onboarding-subpanel.tsx": {
-      "exports": {
-        "STARTER_PROMPTS": {}
-      }
-    },
     "packages/web/src/client/thread/new-session/target-selectors.tsx": {
       "types": {
-        "FolderTargetController": {},
         "WorkspaceTargetController": {}
       }
     },
@@ -1958,7 +1860,6 @@
     },
     "packages/web/src/server/events/event-stream-route.ts": {
       "types": {
-        "EventStreamBroadcaster": {},
         "EventStreamFrameCache": {}
       }
     },
@@ -2204,7 +2105,6 @@
       "types": {
         "AquariumSnapshotCreature": {},
         "AquariumSnapshotPellet": {},
-        "AquariumWorldSnapshot": {},
         "Bubble": {},
         "CreatureState": {},
         "Pellet": {},

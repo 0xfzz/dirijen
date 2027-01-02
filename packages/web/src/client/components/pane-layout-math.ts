@@ -47,7 +47,7 @@ export function resolveGroupLayout(
   return out;
 }
 
-export function degradeTemplateForNarrow(
+function degradeTemplateForNarrow(
   template: PaneTemplateId,
   cellCount: number,
   containerWidth: number,

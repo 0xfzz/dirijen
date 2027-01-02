@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BrowserPage, findChromiumBinary } from './e2e-browser.ts';
+import { BrowserPage, requireChromium } from './e2e-browser.ts';
 import { boot, createTestSession } from './helpers.ts';
 
 const reference = (token: string, kind: string, name: string, extra: object = {}) => ({
@@ -31,14 +31,8 @@ const BACKSPACE = { key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 
 const CTRL = 2;
 
 test('mention chips stay whole and survive editing', async (t) => {
-  const binary = findChromiumBinary();
-  if (binary === null) {
-    if (process.env['DIRIJEN_REQUIRE_E2E'] === '1') {
-      assert.fail('No Chromium binary found while DIRIJEN_REQUIRE_E2E=1');
-    }
-    t.skip('No Chromium binary installed locally');
-    return;
-  }
+  const binary = requireChromium(t);
+  if (binary === null) return;
 
   const booted = await boot({});
   const browser = await BrowserPage.launch(binary);

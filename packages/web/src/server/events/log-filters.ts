@@ -35,7 +35,7 @@ export function parseLogFilters(query: Record<string, string | undefined>): {
     if (!isValidLogSource(query['source'])) {
       throw new HttpError(400, 'INVALID_QUERY', `invalid log source '${query['source']}'`);
     }
-    source = query['source'] as LogSource;
+    source = query['source'];
   }
 
   return {

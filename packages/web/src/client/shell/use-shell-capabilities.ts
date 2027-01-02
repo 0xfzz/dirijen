@@ -87,8 +87,8 @@ export function useShellCapabilities({
       {},
       {
         openInspectorPanel: (panelId) => {
-          inspectorStateRef.current = { open: true, tab: panelId as InspectorTab };
-          openDetailDrawer(panelId as InspectorTab);
+          inspectorStateRef.current = { open: true, tab: panelId };
+          openDetailDrawer(panelId);
         },
         openSessions: (sessionIds) => {
           const first = sessionIds[0];
@@ -96,7 +96,7 @@ export function useShellCapabilities({
         },
         openSessionsInSplit,
         openSettingsSection: (section) => {
-          openSettingsSection(section === '' ? DEFAULT_SETTINGS_SECTION_ID : (section as SettingsSectionId));
+          openSettingsSection(section === '' ? DEFAULT_SETTINGS_SECTION_ID : section);
         },
         focusComposer: () => {
           runtime.scopes.resolve(TextBufferCapabilityToken)?.focus();

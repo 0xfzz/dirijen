@@ -217,7 +217,7 @@ export function tapStderrLogs(buffer: LogSink, options: StderrLogTapOptions = {}
     }
   };
 
-  stream.write = ((
+  stream.write = (
     chunk: Uint8Array | string,
     encodingOrCb?: BufferEncoding | ((err?: Error | null) => void),
     cb?: (err?: Error | null) => void,
@@ -229,7 +229,7 @@ export function tapStderrLogs(buffer: LogSink, options: StderrLogTapOptions = {}
       return writeOriginal(chunk, encodingOrCb);
     }
     return writeOriginal(chunk, encoding, cb);
-  }) as StderrWritePort['write'];
+  };
 
   return () => {
     if (detached) return;

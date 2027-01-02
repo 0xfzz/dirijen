@@ -442,7 +442,7 @@ export function createFoldEvents(deps: FoldEventsDeps) {
         return;
       case 'usage': {
         const { type: _type, ...usage } = event;
-        mergeUsage(assistantFor(where), usage as Record<string, unknown>);
+        mergeUsage(assistantFor(where), usage);
         return;
       }
       case 'turn.completed': {

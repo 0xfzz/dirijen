@@ -99,7 +99,7 @@ function composeMarkers(
  * canonical predicate, so a new agentId-capable event needs no ACP edit.
  */
 const withAgentId = (event: AgentEvent, agentId: string): AgentEvent =>
-  carriesAgentId(event) ? ({ ...event, agentId } as AgentEvent) : event;
+  carriesAgentId(event) ? { ...event, agentId } : event;
 
 export type InboundHandler = ((message: unknown) => Promise<void>) & {
   /** Cancel and await fire-and-forget question dispatches owned by this handler. */

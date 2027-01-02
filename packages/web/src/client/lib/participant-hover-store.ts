@@ -79,7 +79,3 @@ export function subscribeParticipantSelection(listener: () => void): () => void 
     selectionListeners.delete(listener);
   };
 }
-
-export function useParticipantSelection(): string | null {
-  return useSyncExternalStore(subscribeParticipantSelection, getParticipantSelection, () => null);
-}

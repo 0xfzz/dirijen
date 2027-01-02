@@ -53,7 +53,7 @@ const STATUS_ICON: Record<Exclude<RosterStatusIcon, 'spin'>, typeof CheckCircle 
 };
 
 /** Flattens the roster in tree order, dropping the viewer's own root row. */
-export function flattenRoster(
+function flattenRoster(
   participants: readonly CoordParticipantDto[],
   selfId: string | undefined,
   collapsed: ReadonlySet<string>,
