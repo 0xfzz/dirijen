@@ -37,10 +37,14 @@ test('workspace integration marks and journals before cleanup and survives reope
   const stateDir = join(dir, 'state');
   const service = createCoordService({ path: coordDbPath(stateDir), stateDir });
   const journal = createJournal({ store: service.store });
+  let reopened: ReturnType<typeof createCoordService> | undefined;
+  let reopenedJournal: ReturnType<typeof createJournal> | undefined;
   t.after(async () => {
+    reopenedJournal?.close();
+    await reopened?.close();
     journal.close();
     await service.close();
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
   const participantId = 'p_integration_worker' as ParticipantId;
   const rootId = 'p_root' as ParticipantId;
@@ -102,13 +106,13 @@ test('workspace integration marks and journals before cleanup and survives reope
   assert.equal(readFileSync(join(repo, 'integrated.txt'), 'utf8'), 'worker result\n');
   await journal.close();
   await service.close();
-  const reopened = createCoordService({ path: coordDbPath(stateDir), stateDir });
-  t.after(() => reopened.close());
+  reopened = createCoordService({ path: coordDbPath(stateDir), stateDir });
+  reopenedJournal = createJournal({ store: reopened.store });
   assert.equal(reopened.store.getParticipant(participantId)?.workspace?.integratedAt, 1234);
   await assert.rejects(
     createWorkspaceIntegrator({
       store: reopened.store,
-      journal: createJournal({ store: reopened.store }),
+      journal: reopenedJournal,
       workspace: reopened.workspace,
       now: () => 1234,
       withLock: createKeyedMutex(),
@@ -123,10 +127,14 @@ test('journal failure rolls back the marker and leaves a retryable source after 
   const stateDir = join(dir, 'state');
   const service = createCoordService({ path: coordDbPath(stateDir), stateDir });
   const journal = createJournal({ store: service.store });
+  let reopened: ReturnType<typeof createCoordService> | undefined;
+  let retryJournal: ReturnType<typeof createJournal> | undefined;
   t.after(async () => {
+    retryJournal?.close();
+    await reopened?.close();
     journal.close();
     await service.close();
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
   const participantId = 'p_rollback_worker' as ParticipantId;
   const rootId = 'p_root' as ParticipantId;
@@ -172,12 +180,8 @@ test('journal failure rolls back the marker and leaves a retryable source after 
 
   service.store.appendEvent = append;
   await service.close();
-  const reopened = createCoordService({ path: coordDbPath(stateDir), stateDir });
-  const retryJournal = createJournal({ store: reopened.store });
-  t.after(async () => {
-    retryJournal.close();
-    await reopened.close();
-  });
+  reopened = createCoordService({ path: coordDbPath(stateDir), stateDir });
+  retryJournal = createJournal({ store: reopened.store });
   assert.equal(reopened.store.getWorkspaceByParticipant(participantId)?.integratedAt, null);
   const retry = createWorkspaceIntegrator({
     store: reopened.store,
@@ -203,7 +207,7 @@ test('after-hook and cleanup errors retain committed outcome and are both report
   t.after(async () => {
     journal.close();
     await service.close();
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
   const participantId = 'p_hook_worker' as ParticipantId;
   const rootId = 'p_root' as ParticipantId;

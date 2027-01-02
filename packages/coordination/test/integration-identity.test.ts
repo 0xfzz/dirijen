@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { createCliGitRunner } from '@dirijen/platform';
 import { CommitRejectedError, type CommitRejectionReason } from '../src/index.ts';
+import { relativeTo } from '../src/workspace/hooks.ts';
 import { type Fixture, git, withFixture, write, writeScript } from './git-fixture.ts';
 
 const rejectedFor = (reason: CommitRejectionReason) => (error: unknown) =>
@@ -235,3 +236,15 @@ test('the hook guard follows a relatively spelled hooks path', () =>
       rejectedFor('hooks_modified'),
     );
   }));
+
+test('relativeTo normalizes mixed slashes and Windows drive-letter casing', () => {
+  assert.equal(relativeTo('C:\\Users\\runner\\repo', 'C:/Users/runner/repo/.githooks'), '.githooks');
+  assert.equal(
+    relativeTo('c:\\Users\\runner\\repo\\', 'C:\\Users\\runner\\repo\\tools\\hooks\\'),
+    'tools/hooks',
+  );
+  assert.equal(relativeTo('C:\\Users\\runner\\repo', 'C:/Users/runner/repo'), '');
+  assert.equal(relativeTo('C:\\Users\\runner\\repo', 'C:\\Users\\runner\\repo2\\.githooks'), null);
+  assert.equal(relativeTo('/workspace/repo', '/workspace/Repo/.githooks'), null);
+  assert.equal(relativeTo('/workspace/repo', '/workspace/repo/.githooks/'), '.githooks');
+});

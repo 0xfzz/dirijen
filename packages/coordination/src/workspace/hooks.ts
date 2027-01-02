@@ -38,12 +38,20 @@ export interface HookSetup {
   readonly installed: ReadonlySet<string>;
 }
 
+function toPosixSlashes(path: string): string {
+  return path.replaceAll('\\', '/').replace(/\/+$/, '');
+}
+
 /** `path` relative to `root`, or `null` when it lies outside. */
-function relativeTo(root: string, path: string): string | null {
-  const base = root.replace(/\/+$/, '');
-  const target = path.replace(/\/+$/, '');
-  if (target === base) return '';
-  return target.startsWith(`${base}/`) ? target.slice(base.length + 1) : null;
+export function relativeTo(root: string, path: string): string | null {
+  const base = toPosixSlashes(root);
+  const target = toPosixSlashes(path);
+  // Windows drive-letter paths can differ in slash style or drive/dir casing.
+  const foldCase = /^[a-z]:\//i.test(base) && /^[a-z]:\//i.test(target);
+  const cmpBase = foldCase ? base.toLowerCase() : base;
+  const cmpTarget = foldCase ? target.toLowerCase() : target;
+  if (cmpTarget === cmpBase) return '';
+  return cmpTarget.startsWith(`${cmpBase}/`) ? target.slice(base.length + 1) : null;
 }
 
 function realPath(path: string): string {
