@@ -56,7 +56,7 @@
     "class-variance-authority": "^0.7.1",
     "diff": "^10.0.1",
     "effect": "4.2.3",
-    "hono": "^4.13.23",
+    "hono": "^5.0.6",
     "marked": "^18.4.5",
     "papaparse": "^5.7.2",
     "pdfjs-dist": "^6.5.438",
