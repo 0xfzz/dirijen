@@ -66,14 +66,14 @@
     "bench:compare": "bun run --cwd packages/web bench:compare"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.9",
+    "@biomejs/biome": "2.6.12",
     "@changesets/cli": "3.2.0",
     "@shadcn/lint": "0.2.5",
     "@types/bun": "1.5.0",
     "fast-check": "4.11.0",
     "happy-dom": "21.0.4",
     "knip": "6.58.0",
-    "oxlint": "1.98.0",
+    "oxlint": "1.99.0",
     "oxlint-tsgolint": "7.1.2000",
     "tla": "0.0.23",
     "typescript": "7.1.2"
