@@ -5,16 +5,16 @@
  * helpers, with an in-memory `PluginLifecycleStore`, a fake module loader, and
  * a minimal `PluginServerContext` exposing only `scopedDb.settings/saveSettings`.
  *
- * State: booted flag, last action/id/outcome, before/after status+enabled of
- * the acted plugin, removed-id list, persisted store records, context settings.
+ * State: booted flag, removed-id list, persisted store records, context settings,
+ * and one broken-rule flag per action property.
  * Bounds: four plugins (`core`, persisted-disabled `needs` with `requires:
  * ['core']`, `flaky` whose loader `onStart` throws, and boot-only `blocked`
  * enabled with `requires: ['needs']`); action domains cover the three mutable
  * ids (`blocked` is inspected at boot only to keep the FSM bounded). `Date.now`
  * is pinned to `0` so `persist()` is deterministic (timestamps are not part of
  * the checked behavior).
- * **At most two explicit enable and two disable attempts per mutable plugin
- * after boot:** production activation epochs are monotonic, so otherwise
+ * **At most two enable and two disable calls that change something per mutable
+ * plugin after boot** (refused and no-op calls are unlimited): production activation epochs are monotonic, so otherwise
  * repeated reactivations/rejected retries generate infinitely many histories.
  * This is a bounded-history proof; every declared lifecycle invariant still
  * runs on every reachable state. No symmetry reductions or disabled checks.
@@ -36,9 +36,7 @@ import type { PluginServerContext } from '../src/server/context.ts';
 import { createBoundedActivationHistory } from './bounded-activation-history.ts';
 
 type Id = 'core' | 'needs' | 'flaky';
-type ActionName = 'none' | 'boot' | 'enable' | 'disable' | 'remove';
-type Outcome = 'none' | 'ok' | 'rejected_dependency' | 'rejected_not_found' | 'rejected_invalid_state';
-type StatusOrNone = PluginLifecycleState | 'none';
+type Outcome = 'ok' | 'rejected_dependency' | 'rejected_not_found' | 'rejected_invalid_state';
 
 Date.now = () => 0;
 
@@ -184,96 +182,93 @@ const enableErrorOutcome = (error: unknown): Outcome => {
 };
 
 let booted = false;
-let lastAction: ActionName = 'none';
-let lastId: Id | 'none' = 'none';
-let lastOutcome: Outcome = 'none';
-let lastStatusBefore: StatusOrNone = 'none';
-let lastStatusAfter: StatusOrNone = 'none';
-let lastEnabledBefore = false;
-let lastEnabledAfter = false;
 const removed: (Id | 'blocked')[] = [];
 
-const activationHistory = createBoundedActivationHistory();
+/*
+ * Rules about one action are judged as it returns and only a broken rule is
+ * stored. Storing the before/after snapshots instead multiplied every state by
+ * whatever happened last, and the search never finished.
+ */
+let bootQuarantineBroken = false;
+let blockedBootBroken = false;
+let rejectedEnableChangedState = false;
+let enableIgnoredDependency = false;
+let disableLeftPluginEnabled = false;
+
+const judgeBoot = (): void => {
+  if (
+    manager.get('core').status !== 'active' ||
+    manager.get('needs').status !== 'disabled' ||
+    manager.get('flaky').status !== 'error' ||
+    manager.get('blocked').status !== 'error'
+  ) {
+    bootQuarantineBroken = true;
+  }
+  const blocked = manager.get('blocked');
+  if (blocked.status !== 'error' || !(blocked.lastError ?? '').includes("requires active plugin 'needs'")) {
+    blockedBootBroken = true;
+  }
+};
+
+const activationHistory = createBoundedActivationHistory(['core', 'needs', 'flaky']);
 
 export const attemptsStayWithinBoundedHistory = () => activationHistory.holds();
 
 export const boot = async () => {
   if (booted) return;
   booted = true;
-  lastAction = 'boot';
-  lastId = 'none';
-  lastOutcome = 'ok';
   await manager.boot();
+  judgeBoot();
+};
+
+const attemptEnable = async (id: Id): Promise<Outcome> => {
+  try {
+    await manager.enable(id);
+    return 'ok';
+  } catch (error) {
+    return enableErrorOutcome(error);
+  }
 };
 
 export const enable = async (id: Id) => {
-  if (!booted) return;
-  if (!activationHistory.admit('enable', id)) return;
-  if (removed.includes(id)) {
-    lastAction = 'enable';
-    lastId = id;
-    lastStatusBefore = 'none';
-    lastStatusAfter = 'none';
-    lastEnabledBefore = false;
-    lastEnabledAfter = false;
-    try {
-      await manager.enable(id);
-      lastOutcome = 'ok';
-    } catch (error) {
-      lastOutcome = enableErrorOutcome(error);
-    }
-    return;
+  if (!booted || activationHistory.exhausted('enable', id)) return;
+  const before = removed.includes(id) ? undefined : manager.get(id);
+  const outcome = await attemptEnable(id);
+  // Only an activation that ran adds history; a refusal or a no-op leaves none.
+  if (outcome === 'ok' && before?.status !== 'active') activationHistory.admit('enable', id);
+  if (
+    outcome === 'ok' &&
+    id === 'needs' &&
+    (removed.includes('core') || manager.get('core').status !== 'active')
+  ) {
+    enableIgnoredDependency = true;
   }
-  const before = manager.get(id);
-  lastAction = 'enable';
-  lastId = id;
-  lastStatusBefore = before.status;
-  lastEnabledBefore = before.enabled;
-  try {
-    await manager.enable(id);
-    lastOutcome = 'ok';
-  } catch (error) {
-    lastOutcome = enableErrorOutcome(error);
-  }
+  if (before === undefined || outcome !== 'rejected_dependency') return;
   const after = manager.get(id);
-  lastStatusAfter = after.status;
-  lastEnabledAfter = after.enabled;
+  if (after.status !== before.status || after.enabled !== before.enabled) rejectedEnableChangedState = true;
 };
 
 export const disable = async (id: Id) => {
-  if (!booted) return;
-  if (removed.includes(id)) return;
-  if (!activationHistory.admit('disable', id)) return;
+  if (!booted || removed.includes(id)) return;
+  if (activationHistory.exhausted('disable', id)) return;
   const before = manager.get(id);
-  lastAction = 'disable';
-  lastId = id;
-  lastStatusBefore = before.status;
-  lastEnabledBefore = before.enabled;
   try {
     await manager.disable(id);
-    lastOutcome = 'ok';
-  } catch (error) {
-    const info = errorInfo(error);
-    lastOutcome = info.code === 'NOT_FOUND' ? 'rejected_not_found' : 'rejected_invalid_state';
+  } catch {
+    // A refused disable makes no claim about the plugin.
+    return;
   }
+  if (before.status !== 'disabled') activationHistory.admit('disable', id);
   const after = manager.get(id);
-  lastStatusAfter = after.status;
-  lastEnabledAfter = after.enabled;
+  if (after.status !== 'disabled' || after.enabled !== false) disableLeftPluginEnabled = true;
 };
 
 export const remove = async (id: Id) => {
-  if (!booted) return;
-  if (removed.includes(id)) return;
-  const before = manager.get(id);
-  lastAction = 'remove';
-  lastId = id;
-  lastStatusBefore = before.status;
-  lastEnabledBefore = before.enabled;
-  lastStatusAfter = 'none';
-  lastEnabledAfter = false;
+  if (!booted || removed.includes(id)) return;
   await manager.remove(id);
+  // Only membership is read, so keep one order.
   removed.push(id);
-  lastOutcome = 'ok';
+  removed.sort();
 };
 
 const isTerminal = (status: PluginLifecycleState): boolean =>
@@ -290,22 +285,9 @@ export const bootedPluginsSettleToTerminal = () => {
   return true;
 };
 
-export const successfulBootActivatesOthersWhileQuarantiningFlaky = () => {
-  if (lastAction !== 'boot' || !booted) return true;
-  return (
-    manager.get('core').status === 'active' &&
-    manager.get('needs').status === 'disabled' &&
-    manager.get('flaky').status === 'error' &&
-    manager.get('blocked').status === 'error'
-  );
-};
+export const successfulBootActivatesOthersWhileQuarantiningFlaky = () => !bootQuarantineBroken;
 
-export const blockedBootWithInactiveRequirementQuarantines = () => {
-  if (lastAction !== 'boot') return true;
-  if (!booted || removed.includes('blocked')) return true;
-  const snapshot = manager.get('blocked');
-  return snapshot.status === 'error' && (snapshot.lastError ?? '').includes("requires active plugin 'needs'");
-};
+export const blockedBootWithInactiveRequirementQuarantines = () => !blockedBootBroken;
 
 export const flakyEnabledImpliesQuarantined = () => {
   if (!booted || removed.includes('flaky')) return true;
@@ -314,31 +296,11 @@ export const flakyEnabledImpliesQuarantined = () => {
   return snapshot.status === 'error' && snapshot.lastError === 'boom';
 };
 
-export const rejectedEnableLeavesStateUnchanged = () => {
-  if (lastAction !== 'enable') return true;
-  if (lastOutcome !== 'rejected_dependency') return true;
-  if (lastId === 'none' || removed.includes(lastId)) return true;
-  const snapshot = manager.get(lastId);
-  return (
-    snapshot.status === lastStatusBefore &&
-    snapshot.enabled === lastEnabledBefore &&
-    lastStatusAfter === lastStatusBefore &&
-    lastEnabledAfter === lastEnabledBefore
-  );
-};
+export const rejectedEnableLeavesStateUnchanged = () => !rejectedEnableChangedState;
 
-export const successfulEnableRequiresActiveDependency = () => {
-  if (lastAction !== 'enable' || lastOutcome !== 'ok' || lastId !== 'needs') return true;
-  if (removed.includes('core')) return false;
-  return manager.get('core').status === 'active';
-};
+export const successfulEnableRequiresActiveDependency = () => !enableIgnoredDependency;
 
-export const disableLeavesPluginDisabled = () => {
-  if (lastAction !== 'disable' || lastOutcome !== 'ok') return true;
-  if (lastId === 'none' || removed.includes(lastId)) return true;
-  const snapshot = manager.get(lastId);
-  return snapshot.status === 'disabled' && snapshot.enabled === false;
-};
+export const disableLeavesPluginDisabled = () => !disableLeftPluginEnabled;
 
 export const removedPluginsAreForgotten = () => {
   for (const id of removed) {

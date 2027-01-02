@@ -14,7 +14,7 @@
  * State: `lastCase` selects one of 36 parser/worktree/route scenarios;
  * `caseHolds` records the evaluated result; clock pinned to 0.
  * Bounds: fixed SHA fixtures `abcdef123456`, `abcdef1`, invalid `xyz`; file
- * paths `src/a.ts`, old/new rename, unsafe `../x`, `/abs`, `a\\b`, `C:/x`;
+ * paths (one ordinary source file), old/new rename, unsafe `../x`, `/abs`, `a\\b`, `C:/x`;
  * outputs with 1..3 records; UTF-8 text `é` (2 bytes) and sizes 0..20;
  * worktree blocks main/linked/bare/detached/coord; 1..2 folders; args fixtures;
  * cache TTL 1s/max 256; route query mode uncommitted/commit/invalid and paths

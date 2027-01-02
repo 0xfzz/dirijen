@@ -2,7 +2,7 @@
  * MODELED — mirrors the one-shot lifecycle in `packages/cli/src/run-once.ts`
  * (`runOnce`): create the runtime, read and apply the optional policy file
  * BEFORE creating a session, then prompt/collect/close in a `try/finally`.
- * Direct import is blocked because `@dirijen/platform` (`src/ctx/fs.ts`) and
+ * Direct import is blocked because `@dirijen/platform` (its filesystem context) and
  * `@dirijen/runtime` transitively import `node:readline`, which TLA-ts cannot
  * load, so the lifecycle and close-on-throw rules are abstracted here.
  *

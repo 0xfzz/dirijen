@@ -7,7 +7,7 @@
  * `node:crypto` (TLA-ts cannot load), and also uses `node:path`,
  * `@dirijen/platform` JSON/atomic writes and live `Dirijen` enrichment. The
  * pure declarative tier registry/specs ARE imported directly from
- * `packages/coordination/src/catalog-tiers.ts` (`CatalogTierRegistry`,
+ * `packages/coordination/src/catalog/tiers.ts` (`CatalogTierRegistry`,
  * `BUILTIN_CATALOG_TIERS`) plus `COST_TIER_RANK` from `types.ts`; the
  * built-in merge/selection rules are replicated here against bounded catalog
  * presets and checked against the imported tier metadata/precedence/trust.

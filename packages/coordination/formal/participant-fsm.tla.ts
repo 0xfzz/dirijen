@@ -1,5 +1,5 @@
 /**
- * DIRECT — exercises `packages/coordination/src/participant-fsm.ts`
+ * DIRECT — exercises `packages/coordination/src/participant/fsm.ts`
  * (`canTransitionParticipant`, `isTerminalParticipantState`,
  * `isActiveWorkerSlot`, `isRootCoordinator`).
  *

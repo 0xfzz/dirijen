@@ -32,6 +32,8 @@
  * only active; `mobileContractsHold` — page count covers every item, clamp
  * stays in range, visible slices are contiguous per-page slices, empty and
  * <=perPage lists return unchanged.
+ * Search bound: `checkPaneCase` runs from the initial layout only, because no case
+ * reads the layout; every layout is still reached and checked.
  * Exclusions: React pane grid/cell rendering, drag/drop between panes,
  * persistence PATCH transport, workspace pane auto-sync hooks, CSS sizing,
  * plugin pane template rendering.
@@ -808,8 +810,12 @@ export const collapseAll = () => {
   maximizedId = 'none';
 };
 
+/** The cases read no layout state, so running them from every layout would only repeat them. */
+const atInitialLayout = (): boolean =>
+  paneIds.join() === 's1,s2' && activeId === 's1' && maximizedId === 'none';
+
 export const checkPaneCase = (id: CaseId) => {
-  if (lastCase !== 'none') return;
+  if (lastCase !== 'none' || !atInitialLayout()) return;
   lastCase = id;
   caseHolds = evaluate(id);
 };

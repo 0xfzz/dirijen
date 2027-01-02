@@ -130,7 +130,7 @@ let lastStatusAfter: StatusOrNone = 'none';
 let lastEnabledBefore = false;
 let lastEnabledAfter = false;
 
-const activationHistory = createBoundedActivationHistory();
+const activationHistory = createBoundedActivationHistory(['builtin', 'user']);
 
 export const boot = async () => {
   if (booted) return;

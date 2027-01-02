@@ -7,7 +7,7 @@
  * `startJsonRpcStdioTransport` (`request`, `resolvePending`, `rejectPending`,
  * `rejectAll`/`latchClosed`, `latchEnded`, the timeout/abort cleanup finalizer,
  * and the send failure cleanup). Direct import is blocked because
- * `@dirijen/platform` (`src/ctx/fs.ts`) statically imports `node:readline`, which
+ * `@dirijen/platform` (its filesystem context) statically imports `node:readline`, which
  * TLA-ts cannot load, and the module also imports `effect` (over TLA-ts's
  * program-size limit) with async `Deferred`/`Fiber` lifetimes, so the registry
  * lifecycle is abstracted here.

@@ -7,7 +7,7 @@
  * post-completion abort classification, exit failure propagation, shared
  * spawn-option PWD sync, and best-effort child stop whose own failure is
  * swallowed (logged) without replacing the primary outcome.
- * Direct import is blocked because `@dirijen/platform` (`src/ctx/fs.ts`)
+ * Direct import is blocked because `@dirijen/platform` (its filesystem context)
  * imports `node:readline` and the module imports Effect, so the runner
  * lifecycle is abstracted over fixtures.
  *

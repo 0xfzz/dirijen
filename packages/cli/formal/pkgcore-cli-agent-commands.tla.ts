@@ -8,7 +8,7 @@
  *   client-resolution and daemon-bootstrap plans in `cli/agent/helpers.ts`.
  * The pure flag/validation, endpoint-auth, local-descriptor, daemon-spawn and
  * channel address helpers are NOT mirrored: this model imports them directly
- * from `cli/parsing.ts`, `cli/agent/rules.ts` and `coordination/src/address.ts`
+ * from `cli/parsing.ts`, `cli/agent/rules.ts` and `packages/coordination/src/address.ts`
  * (pure submodules that TLA-ts can load; the coordination barrel is blocked by
  * `node:crypto`).
  *

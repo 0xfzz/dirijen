@@ -7,12 +7,23 @@ export const MAX_ATTEMPTS_PER_PLUGIN = 2;
 
 export interface BoundedActivationHistory {
   admit(operation: string, pluginId: string): boolean;
+  /** Whether `admit` would now refuse; lets a model count only calls that ran. */
+  exhausted(operation: string, pluginId: string): boolean;
   holds(): boolean;
 }
 
-/** One initial attempt and one retry/reactivation per operation and plugin. */
-export function createBoundedActivationHistory(): BoundedActivationHistory {
-  const attempts = new Map<string, number>();
+/**
+ * One initial attempt and one retry/reactivation per operation and plugin.
+ * Naming the plugins fixes the counter order, so the same counts reached in a
+ * different order are one state.
+ */
+export function createBoundedActivationHistory(plugins: readonly string[] = []): BoundedActivationHistory {
+  const attempts = new Map<string, number>(
+    plugins.flatMap((id) => [
+      [`enable:${id}`, 0],
+      [`disable:${id}`, 0],
+    ]),
+  );
   return {
     admit(operation, pluginId) {
       const key = `${operation}:${pluginId}`;
@@ -21,9 +32,12 @@ export function createBoundedActivationHistory(): BoundedActivationHistory {
       attempts.set(key, attempted);
       return true;
     },
+    exhausted(operation, pluginId) {
+      return (attempts.get(`${operation}:${pluginId}`) ?? 0) >= MAX_ATTEMPTS_PER_PLUGIN;
+    },
     holds() {
       for (const attempted of attempts.values()) {
-        if (attempted < 1 || attempted > MAX_ATTEMPTS_PER_PLUGIN) return false;
+        if (attempted < 0 || attempted > MAX_ATTEMPTS_PER_PLUGIN) return false;
       }
       return true;
     },

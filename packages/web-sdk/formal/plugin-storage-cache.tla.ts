@@ -25,6 +25,10 @@
  * `sseWrongPluginIsIgnoredProperty`, `sseSetUpdatesCacheAndNotifiesProperty`,
  * `sseDeleteClearsCacheAndNotifiesProperty`,
  * `sseMalformedPayloadIsIgnoredProperty`.
+ * Search bound: one run takes part in at most two of the seven scenario groups
+ * (load, fail, missing, set-delete, rollback, local-only, sse). The groups use
+ * separate keys, so every ordered pair is checked; runs mixing three or more
+ * are left out. Without this the search took over 40 minutes.
  * Exclusions: `local` scope writes/reads (in-memory `KeyValueStorage`),
  * typed Valibot schema/decoder reads, `PluginsApi` narrow-port wiring (covered by
  * `plugin-storage-hardening.test.ts`), legacy positional `call` fallback,
@@ -131,6 +135,24 @@ const streamItem = (pluginId: string, type: string, data: unknown): StreamItem =
   event: { type, data },
 });
 
+/** The first two scenario groups a run takes part in; see the bound in the header. */
+type Group = 'load' | 'fail' | 'missing' | 'set-delete' | 'rollback' | 'local-only' | 'sse';
+let groupA: Group | 'none' = 'none';
+let groupB: Group | 'none' = 'none';
+
+const joins = (group: Group): boolean => {
+  if (groupA === group || groupB === group) return true;
+  if (groupA === 'none') {
+    groupA = group;
+    return true;
+  }
+  if (groupB === 'none') {
+    groupB = group;
+    return true;
+  }
+  return false;
+};
+
 let concurrentRan = false;
 let concurrentDelta = 0;
 let concurrentResultTags: string[] = [];
@@ -140,6 +162,7 @@ let loadedAfterConcurrent = false;
 
 export const loadConcurrently = async () => {
   if (concurrentRan) return;
+  if (!joins('load')) return;
   concurrentRan = true;
   const before = kvGetCalls;
   const results: unknown[] = await Promise.all([storage.load('k'), storage.load('k')]);
@@ -156,6 +179,7 @@ let cachedGetTag = 'unset';
 
 export const getAfterConcurrentLoad = async () => {
   if (!concurrentRan || cachedGetRan) return;
+  if (!joins('load')) return;
   cachedGetRan = true;
   const before = kvGetCalls;
   const value = await storage.get('k');
@@ -173,6 +197,7 @@ let failLoadedAfter = false;
 
 export const loadFailingConcurrentlyThenRetry = async () => {
   if (failRan) return;
+  if (!joins('fail')) return;
   failRan = true;
   const before = kvGetCalls;
   const results: unknown[] = await Promise.all([storage.get('fail'), storage.get('fail')]);
@@ -196,6 +221,7 @@ let missingSyncTag = 'unset';
 
 export const loadAbsentRemoteKeyThenGet = async () => {
   if (missingRan) return;
+  if (!joins('missing')) return;
   missingRan = true;
   const before = kvGetCalls;
   const first = await storage.get('missing');
@@ -265,6 +291,7 @@ const localOnlyStorage = createPluginStorageAccess({
 
 export const remoteSetDeleteOptimistic = async () => {
   if (setDeleteRan) return;
+  if (!joins('set-delete')) return;
   setDeleteRan = true;
   const beforeNotifies = optimisticNotifications;
   const beforeSet = kvSetCalls;
@@ -282,6 +309,7 @@ export const remoteSetDeleteOptimistic = async () => {
 
 export const remoteFailureRollback = async () => {
   if (rollbackRan) return;
+  if (!joins('rollback')) return;
   rollbackRan = true;
   await storage.set('fail-set', 'before', 'global');
   const beforeSet = rollbackNotifications;
@@ -308,6 +336,7 @@ export const remoteFailureRollback = async () => {
 
 export const allowedRemoteFalseSkipsWire = async () => {
   if (localOnlyRan) return;
+  if (!joins('local-only')) return;
   localOnlyRan = true;
   const beforeSet = kvSetCalls;
   const beforeDelete = kvDeleteCalls;
@@ -321,6 +350,7 @@ export const allowedRemoteFalseSkipsWire = async () => {
 
 export const sseWrongPluginIsIgnored = () => {
   if (sseStage !== 0) return;
+  if (!joins('sse')) return;
   const before = keyNotifications;
   const delivered = emitToStorage(
     streamItem('other', 'plugin.kv.updated', { scope: 'global', key: 'sse', value: 'bad' }),
@@ -334,6 +364,7 @@ export const sseWrongPluginIsIgnored = () => {
 
 export const sseSetUpdatesCacheAndNotifies = () => {
   if (sseStage !== 1) return;
+  if (!joins('sse')) return;
   const before = keyNotifications;
   const delivered = emitToStorage(
     streamItem('p1', 'plugin.kv.updated', {
@@ -351,6 +382,7 @@ export const sseSetUpdatesCacheAndNotifies = () => {
 
 export const sseDeleteClearsCacheAndNotifies = () => {
   if (sseStage !== 2) return;
+  if (!joins('sse')) return;
   const before = keyNotifications;
   const delivered = emitToStorage(
     streamItem('p1', 'plugin.kv.updated', { scope: 'global', key: 'sse', deleted: true }),
@@ -364,6 +396,7 @@ export const sseDeleteClearsCacheAndNotifies = () => {
 
 export const sseMalformedPayloadIsIgnored = () => {
   if (sseStage !== 3) return;
+  if (!joins('sse')) return;
   const before = keyNotifications;
   const delivered = emitToStorage(
     streamItem('p1', 'plugin.kv.updated', { key: 'sse', value: 'missing-scope' }),

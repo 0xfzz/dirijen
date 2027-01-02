@@ -1,6 +1,6 @@
 /**
  * DIRECT — exercises the pure failure-to-public-error mappings in
- * `packages/coordination/src/errors.ts` (`gitFailureToCoordError`,
+ * `packages/coordination/src/errors/index.ts` (`gitFailureToCoordError`,
  * `brokerFailureToCoordError`).
  *
  * State: `caseId` selects one failure mapping scenario; `caseHolds` records

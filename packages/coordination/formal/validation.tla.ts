@@ -1,6 +1,6 @@
 /**
  * DIRECT — exercises the pure validation/normalization helpers in
- * `packages/coordination/src/validation.ts` (`sanitizeSlug`, `COST_TIERS`,
+ * `packages/coordination/src/validation/index.ts` (`sanitizeSlug`, `COST_TIERS`,
  * `isCostTier`/`parseCostTier`/`assertCostTier`, `minCostTier`/`maxCostTier`,
  * enum parsers, scope/message lists, and `parseCapsRecord`).
  *
@@ -14,7 +14,7 @@
  * reject malformed values with `CoordError('INVALID_STATE')`.
  * Exclusions: row persistence, catalog file parsing, workspace path/git
  * operations, broker method handlers.
- * @covers packages/coordination/src/validation.ts
+ * @covers packages/coordination/src/validation/index.ts
  */
 import { COST_TIERS, CoordError, type CoordScope, type CostTier } from '../src/types.ts';
 import {
