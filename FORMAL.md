@@ -33,7 +33,7 @@ node_modules/.bin/tla packages/runtime/formal/policy.tla.ts -noGenerateSpecTE -s
 
 | Where | Which models | Fails on |
 |---|---|---|
-| `bun run formal:affected`, and CI on a push or pull request | affected ones, 120 s each; CI also stops at 15 minutes | violated, invalid |
+| `bun run formal:affected`, and CI on a push or pull request | affected ones, 120 s each (CI skips 0, shards >20 across up to 4 runners, stops each shard at 15 min) | violated, invalid |
 | `bun run formal` | all, or the paths you name | violated, invalid, inconclusive |
 | `.github/workflows/formal-nightly.yml` (nightly, or started by hand) | all, in 4 shards | violated, invalid, inconclusive |
 

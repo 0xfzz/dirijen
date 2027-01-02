@@ -28,17 +28,46 @@ jobs:
         run: bun scripts/check-commit-msg.ts --range ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
       - run: bun run verify
 
+  # Decide how many parallel runners the affected models need: 0 skips, up to 20
+  # runs on one runner, larger sets split across up to 4 shards.
+  formal-plan:
+    runs-on: ubuntu-latest
+    outputs:
+      count: ${{ steps.plan.outputs.count }}
+      total: ${{ steps.plan.outputs.total }}
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - id: plan
+        run: bun scripts/plan-formal-shards.ts "--since=$BASE"
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          DIRIJEN_FORMAL_MODELS_PER_SHARD: '20'
+          DIRIJEN_FORMAL_MAX_SHARDS: '4'
+
   # Only the models this change can touch; `formal-nightly.yml` runs all of them.
   # A broken or unloadable model fails the job. One that runs out of time or
   # memory is listed as inconclusive and does not.
   formal:
+    needs: formal-plan
+    if: needs.formal-plan.outputs.total != '0'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJson(needs.formal-plan.outputs.shards) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       DIRIJEN_FORMAL_JOBS: '4'
       DIRIJEN_FORMAL_WORKERS: '1'
+      DIRIJEN_FORMAL_SHARD: ${{ matrix.shard }}/${{ needs.formal-plan.outputs.total }}
       # Stop starting models in time to report what did not run.
-      DIRIJEN_FORMAL_BUDGET_SECONDS: '720'
+      DIRIJEN_FORMAL_BUDGET_SECONDS: '900'
     steps:
       - uses: actions/checkout@v4
         with:

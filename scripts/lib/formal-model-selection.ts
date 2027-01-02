@@ -73,3 +73,36 @@ export function parseFormalShard(raw: string): FormalShard {
 export function shardFormalModels(models: readonly string[], shard: FormalShard): readonly string[] {
   return models.filter((_, position) => position % shard.total === shard.index - 1);
 }
+
+export interface FormalShardPlan {
+  readonly count: number;
+  readonly total: number;
+  readonly shards: readonly number[];
+}
+
+export const DEFAULT_FORMAL_MODELS_PER_SHARD = 20;
+export const DEFAULT_FORMAL_MAX_SHARDS = 4;
+
+/**
+ * Choose how many parallel CI runners to allocate for `count` affected models:
+ * 0 skips, up to `perShard` uses 1 runner, larger sets split up to `maxShards`.
+ */
+export function planFormalShards(
+  count: number,
+  options: { readonly perShard?: number; readonly maxShards?: number } = {},
+): FormalShardPlan {
+  const perShard = options.perShard ?? DEFAULT_FORMAL_MODELS_PER_SHARD;
+  const maxShards = options.maxShards ?? DEFAULT_FORMAL_MAX_SHARDS;
+  if (!Number.isInteger(count) || count < 0) {
+    throw new Error(`formal model count must be a non-negative integer (got ${count})`);
+  }
+  if (!Number.isInteger(perShard) || perShard < 1) {
+    throw new Error(`DIRIJEN_FORMAL_MODELS_PER_SHARD must be a positive integer (got ${perShard})`);
+  }
+  if (!Number.isInteger(maxShards) || maxShards < 1) {
+    throw new Error(`DIRIJEN_FORMAL_MAX_SHARDS must be a positive integer (got ${maxShards})`);
+  }
+  const total = count === 0 ? 0 : Math.min(maxShards, Math.ceil(count / perShard));
+  const shards = Array.from({ length: total }, (_, index) => index + 1);
+  return { count, total, shards };
+}

@@ -5,7 +5,12 @@ import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import fc from 'fast-check';
 import { affectedModels, citedSources } from './lib/formal-affected.ts';
-import { parseFormalShard, selectFormalModels, shardFormalModels } from './lib/formal-model-selection.ts';
+import {
+  parseFormalShard,
+  planFormalShards,
+  selectFormalModels,
+  shardFormalModels,
+} from './lib/formal-model-selection.ts';
 import {
   judgeRun,
   type ModelResult,
@@ -81,6 +86,42 @@ test('formal sharding partitions all models evenly without overlap', () => {
   assert.throws(() => parseFormalShard('0/4'), /1 <= index <= total/);
   assert.throws(() => parseFormalShard('5/4'), /1 <= index <= total/);
   assert.throws(() => parseFormalShard('abc'), /<index>\/<total>/);
+});
+
+test('formal shard planning skips empty runs, keeps small sets on one runner, and caps large sets', () => {
+  assert.deepEqual(planFormalShards(0), { count: 0, total: 0, shards: [] });
+  assert.deepEqual(planFormalShards(1), { count: 1, total: 1, shards: [1] });
+  assert.deepEqual(planFormalShards(20), { count: 20, total: 1, shards: [1] });
+  assert.deepEqual(planFormalShards(21), { count: 21, total: 2, shards: [1, 2] });
+  assert.deepEqual(planFormalShards(45), { count: 45, total: 3, shards: [1, 2, 3] });
+  assert.deepEqual(planFormalShards(328), { count: 328, total: 4, shards: [1, 2, 3, 4] });
+  assert.throws(() => planFormalShards(-1), /non-negative integer/);
+  assert.throws(() => planFormalShards(10, { perShard: 0 }), /positive integer/);
+  assert.throws(() => planFormalShards(10, { maxShards: 0 }), /positive integer/);
+  fc.assert(
+    fc.property(
+      fc.integer({ min: 0, max: 500 }),
+      fc.integer({ min: 1, max: 100 }),
+      fc.integer({ min: 1, max: 16 }),
+      (count, perShard, maxShards) => {
+        const plan = planFormalShards(count, { perShard, maxShards });
+        assert.equal(plan.count, count);
+        assert.equal(plan.shards.length, plan.total);
+        if (count === 0) {
+          assert.equal(plan.total, 0);
+        } else {
+          assert.ok(plan.total >= 1 && plan.total <= maxShards);
+          if (count <= perShard) assert.equal(plan.total, 1);
+          if (plan.total < maxShards) assert.ok(plan.total * perShard >= count);
+        }
+        assert.deepEqual(
+          plan.shards,
+          Array.from({ length: plan.total }, (_, i) => i + 1),
+        );
+      },
+    ),
+    { numRuns: 100 },
+  );
 });
 
 const FRAME = ['---- MODULE Frame ----', 'VARIABLES n', 'Next == step', '====', 'INVARIANTS', '  small'].join(
