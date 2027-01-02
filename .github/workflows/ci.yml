@@ -28,11 +28,17 @@ jobs:
         run: bun scripts/check-commit-msg.ts --range ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
       - run: bun run verify
 
-  # Decide how many parallel runners the affected models need: 0 skips, up to 20
-  # runs on one runner, larger sets split across up to 4 shards.
+  # Decide the base commit (last push whose formal jobs all passed, so canceled
+  # or failed runs are automatically re-checked on the next push) and how many
+  # parallel runners the affected models need: 0 skips, up to 20 runs on one
+  # runner, larger sets split across up to 4 shards.
   formal-plan:
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
     outputs:
+      base: ${{ steps.plan.outputs.base }}
       count: ${{ steps.plan.outputs.count }}
       total: ${{ steps.plan.outputs.total }}
       shards: ${{ steps.plan.outputs.shards }}
@@ -47,6 +53,7 @@ jobs:
         run: bun scripts/plan-formal-shards.ts "--since=$BASE"
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DIRIJEN_FORMAL_MODELS_PER_SHARD: '20'
           DIRIJEN_FORMAL_MAX_SHARDS: '4'
 
@@ -79,10 +86,11 @@ jobs:
         with:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
-      # With no usable base (a new branch or a rewritten one) every model counts.
-      - run: bun run formal:affected "--since=$BASE"
+      # With no usable base (a new branch, rewritten history, or no prior green
+      # formal run) the zero SHA makes `formal:affected` check every model.
+      - run: bun run formal:affected "--since=${BASE:-0000000000000000000000000000000000000000}"
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ needs.formal-plan.outputs.base }}
 
   # Process groups, paths and shells differ per OS. The full gate stays on Linux;
   # this runs the packages that touch the OS, plus a web smoke test.

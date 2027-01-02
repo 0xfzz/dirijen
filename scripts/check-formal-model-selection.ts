@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import fc from 'fast-check';
 import { affectedModels, citedSources } from './lib/formal-affected.ts';
+import { resolveFormalBase, runFormalPassed } from './lib/formal-base.ts';
 import {
   parseFormalShard,
   planFormalShards,
@@ -247,4 +248,106 @@ test('a change selects the models that import it, its types, or a file they cite
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test('formal base resolution carries over canceled and failed pushes until formal passes', async () => {
+  assert.equal(runFormalPassed([]), false);
+  assert.equal(runFormalPassed([{ name: 'verify', status: 'completed', conclusion: 'success' }]), false);
+  assert.equal(
+    runFormalPassed([
+      { name: 'formal-plan', status: 'completed', conclusion: 'success' },
+      { name: 'formal (1)', status: 'completed', conclusion: 'cancelled' },
+    ]),
+    false,
+  );
+  assert.equal(
+    runFormalPassed([
+      { name: 'formal-plan', status: 'completed', conclusion: 'success' },
+      { name: 'formal (1)', status: 'completed', conclusion: 'success' },
+      { name: 'formal (2)', status: 'completed', conclusion: 'skipped' },
+    ]),
+    true,
+  );
+
+  // Skips current run, canceled run, and failed-formal run; picks older run where formal passed even if Windows failed.
+  const runs = [
+    { id: 104, head_sha: 'sha_curr', status: 'completed', conclusion: 'success' },
+    { id: 103, head_sha: 'sha_cancel', status: 'completed', conclusion: 'cancelled' },
+    { id: 102, head_sha: 'sha_formal_fail', status: 'completed', conclusion: 'failure' },
+    { id: 101, head_sha: 'sha_formal_ok', status: 'completed', conclusion: 'failure' },
+    { id: 100, head_sha: 'sha_all_green', status: 'completed', conclusion: 'success' },
+  ];
+  const jobsByRun: Record<number, Array<{ name: string; status: string; conclusion: string | null }>> = {
+    103: [
+      { name: 'formal-plan', status: 'completed', conclusion: 'success' },
+      { name: 'formal (1)', status: 'completed', conclusion: 'cancelled' },
+    ],
+    102: [
+      { name: 'formal-plan', status: 'completed', conclusion: 'success' },
+      { name: 'formal (1)', status: 'completed', conclusion: 'failure' },
+    ],
+    101: [
+      { name: 'cross-platform (windows-latest)', status: 'completed', conclusion: 'failure' },
+      { name: 'formal-plan', status: 'completed', conclusion: 'success' },
+      { name: 'formal (1)', status: 'completed', conclusion: 'success' },
+    ],
+  };
+  const resolved = await resolveFormalBase(
+    {
+      eventName: 'push',
+      refName: 'main',
+      repository: 'org/repo',
+      currentRunId: 104,
+      token: 'tok',
+      fallbackSince: 'sha_cancel',
+    },
+    {
+      isAncestor: () => true,
+      fetchJson: async (url) => {
+        if (url.includes('/workflows/ci.yml/runs')) return { workflow_runs: runs };
+        const match = /\/runs\/(\d+)\/jobs/.exec(url);
+        return { jobs: jobsByRun[Number(match?.[1])] ?? [] };
+      },
+    },
+  );
+  assert.equal(resolved.base, 'sha_formal_ok');
+  assert.match(resolved.reason, /covering 2 canceled\/failed push/);
+
+  // Pull requests keep their explicit PR base SHA untouched.
+  const pr = await resolveFormalBase(
+    {
+      eventName: 'pull_request',
+      refName: 'refs/pull/1/merge',
+      repository: 'org/repo',
+      currentRunId: 200,
+      token: 'tok',
+      fallbackSince: 'sha_pr_base',
+    },
+    {
+      isAncestor: () => true,
+      fetchJson: async () => {
+        throw new Error('should not be called for PRs');
+      },
+    },
+  );
+  assert.equal(pr.base, 'sha_pr_base');
+
+  // If no prior passing run exists (or API fails), return undefined so all models run.
+  const fallback = await resolveFormalBase(
+    {
+      eventName: 'push',
+      refName: 'main',
+      repository: 'org/repo',
+      currentRunId: 300,
+      token: 'tok',
+      fallbackSince: 'sha_before',
+    },
+    {
+      isAncestor: () => true,
+      fetchJson: async () => {
+        throw new Error('network down');
+      },
+    },
+  );
+  assert.equal(fallback.base, undefined);
 });
