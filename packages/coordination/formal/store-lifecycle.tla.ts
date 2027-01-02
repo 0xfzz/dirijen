@@ -35,13 +35,10 @@
  * transactions (`store-tx.tla.ts`).
  * @covers packages/coordination/src/store.ts
  */
+import { TLA } from 'tla';
+
 type StoreSource =
-  | 'none'
-  | 'owned_path'
-  | 'owned_memory'
-  | 'injected_db'
-  | 'readonly_path'
-  | 'readonly_injected';
+  'none' | 'owned_path' | 'owned_memory' | 'injected_db' | 'readonly_path' | 'readonly_injected';
 type OpenKind = Exclude<StoreSource, 'none'> | 'missing_path';
 type RetainInput = -3 | 0 | 1 | 2 | 5;
 type Op = 'none' | 'open' | 'sidecar' | 'ensure' | 'close';
@@ -150,13 +147,14 @@ export const sidecarChmodRulesHold = () =>
 
 export const retainAlwaysPositiveBounded = () => retainEvents >= 1 && retainEvents <= 5;
 
-/** @always */
-export const ensureSidecarOnlyChmodsWhenEligible = (before: { sidecarChmods: 0 | 1 }) =>
-  lastOp !== 'ensure' ||
-  sidecarChmods === before.sidecarChmods ||
-  (before.sidecarChmods === 0 &&
-    sidecarChmods === 1 &&
-    ownsDb(source) &&
-    realPath(source) &&
-    !readonlySource(source) &&
-    sidecarExists);
+export const ensureSidecarOnlyChmodsWhenEligible = TLA.always(
+  (before: { sidecarChmods: 0 | 1 }) =>
+    lastOp !== 'ensure' ||
+    sidecarChmods === before.sidecarChmods ||
+    (before.sidecarChmods === 0 &&
+      sidecarChmods === 1 &&
+      ownsDb(source) &&
+      realPath(source) &&
+      !readonlySource(source) &&
+      sidecarExists),
+);

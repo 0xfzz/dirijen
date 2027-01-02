@@ -48,8 +48,8 @@ function world() {
 
 const bootTick = fc.tuple(fc.constantFrom('bootA', 'bootB'), fc.nat({ max: 3 })).map(([b, t]) => `${b}/${t}`);
 
-test('property: a group is signalled only when its owner is gone and it is still ours', () => {
-  fc.assert(
+test('property: a group is signalled only when its owner is gone and it is still ours', async () => {
+  await fc.assert(
     fc.property(
       fc.boolean(),
       fc.option(bootTick, { nil: undefined }),

@@ -24,14 +24,7 @@ export function gitPanelSummary(files: readonly GitPanelFileRow[]): GitPanelSumm
 }
 
 export type GitPanelFileTone =
-  | 'added'
-  | 'deleted'
-  | 'modified'
-  | 'renamed'
-  | 'conflict'
-  | 'hidden'
-  | 'binary'
-  | 'untracked';
+  'added' | 'deleted' | 'modified' | 'renamed' | 'conflict' | 'hidden' | 'binary' | 'untracked';
 
 export interface GitPanelFileBadge {
   readonly mark: string;
@@ -40,11 +33,7 @@ export interface GitPanelFileBadge {
 }
 
 export type GitToneBadgeVariant =
-  | 'success-subtle'
-  | 'destructive-subtle'
-  | 'info-subtle'
-  | 'warning-subtle'
-  | 'secondary';
+  'success-subtle' | 'destructive-subtle' | 'info-subtle' | 'warning-subtle' | 'secondary';
 
 const BADGE_VARIANT_BY_TONE: Readonly<Record<GitPanelFileTone, GitToneBadgeVariant>> = {
   added: 'success-subtle',

@@ -4,8 +4,8 @@ import * as fc from 'fast-check';
 import { compileSafePattern } from '../src/views/lower.ts';
 import { fcParams } from './setup-fc.ts';
 
-test('property: every bounded malformed trailing-escape pattern becomes an exact literal matcher', () => {
-  fc.assert(
+test('property: every bounded malformed trailing-escape pattern becomes an exact literal matcher', async () => {
+  await fc.assert(
     fc.property(
       fc.array(fc.constantFrom('a', '[', ']', '\\'), { maxLength: 40 }).map((parts) => parts.join('')),
       (prefix) => {

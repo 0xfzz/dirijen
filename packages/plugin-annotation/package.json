@@ -29,6 +29,6 @@
   "devDependencies": {
     "@dirijen/web-sdk": "^0.1.0",
     "@phosphor-icons/react": "^2.1.10",
-    "@types/react": "^19"
+    "@types/react": "^19.3.4"
   }
 }

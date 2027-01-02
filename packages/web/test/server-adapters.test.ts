@@ -163,7 +163,7 @@ test('HarnessProvider registry and extraModules plugin seam compose cleanly', as
     assert.equal(res.status, 200);
     assert.deepEqual(await res.json(), { plugin: 'ok' });
   } finally {
-    dispose();
+    await dispose();
     await clientState.close();
   }
 });

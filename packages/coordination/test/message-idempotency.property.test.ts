@@ -14,12 +14,12 @@ const payloadFor = (meta: unknown): MessagePayload => ({
   ...(meta !== undefined ? { meta: { value: meta } as Readonly<Record<string, unknown>> } : {}),
 });
 
-test('message idempotency fingerprints are stable across JSON persistence and object key order', () => {
+test('message idempotency fingerprints are stable across JSON persistence and object key order', async () => {
   const left = payloadFor({ a: 1, nested: { x: true, y: null } });
   const right = payloadFor({ nested: { y: null, x: true }, a: 1 });
   assert.equal(messagePayloadFingerprint(left), messagePayloadFingerprint(right));
 
-  fc.assert(
+  await fc.assert(
     fc.property(fc.jsonValue(), (meta) => {
       const input = payloadFor(meta);
       const fingerprint = messagePayloadFingerprint(input);
@@ -31,8 +31,8 @@ test('message idempotency fingerprints are stable across JSON persistence and ob
   );
 });
 
-test('message idempotency fingerprinting never leaks raw errors for unknown metadata', () => {
-  fc.assert(
+test('message idempotency fingerprinting never leaks raw errors for unknown metadata', async () => {
+  await fc.assert(
     fc.property(fc.anything(), (meta) => {
       let thrown: unknown = null;
       try {

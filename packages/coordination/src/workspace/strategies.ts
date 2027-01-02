@@ -20,8 +20,7 @@ export interface StrategyContext {
 }
 
 export type StrategyOutcome =
-  | { readonly status: 'integrated' }
-  | { readonly status: 'conflict'; readonly message: string };
+  { readonly status: 'integrated' } | { readonly status: 'conflict'; readonly message: string };
 
 const INTEGRATED: StrategyOutcome = { status: 'integrated' };
 

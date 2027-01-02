@@ -18,6 +18,7 @@
  * @covers packages/web/src/client/lib/participant-hover-state.ts
  * @covers packages/web/src/client/lib/participant-hover-store.ts
  */
+import { TLA } from 'tla';
 import {
   hoverAfterClear,
   hoverAfterSet,
@@ -72,29 +73,26 @@ export const clearSelection = () => {
   if (next.changed) selectionId = 'none';
 };
 
-/** @always */
-export const hoverSetSameIsNoOp = (before: {
-  hoverPresent: boolean;
-  hoverId: 's1' | 's2';
-  hoverSource: ParticipantHoverSource;
-}) => {
-  if (lastAction !== 'set_hover' || lastChanged) return true;
-  return (
-    before.hoverPresent === hoverPresent && before.hoverId === hoverId && before.hoverSource === hoverSource
-  );
-};
+export const hoverSetSameIsNoOp = TLA.always(
+  (before: { hoverPresent: boolean; hoverId: 's1' | 's2'; hoverSource: ParticipantHoverSource }) => {
+    if (lastAction !== 'set_hover' || lastChanged) return true;
+    return (
+      before.hoverPresent === hoverPresent && before.hoverId === hoverId && before.hoverSource === hoverSource
+    );
+  },
+);
 
-/** @always */
-export const hoverClearMismatchIsNoOp = (before: { hoverPresent: boolean; hoverId: 's1' | 's2' }) => {
-  if (lastAction !== 'clear_hover' || lastChanged) return true;
-  return before.hoverPresent === hoverPresent && before.hoverId === hoverId;
-};
+export const hoverClearMismatchIsNoOp = TLA.always(
+  (before: { hoverPresent: boolean; hoverId: 's1' | 's2' }) => {
+    if (lastAction !== 'clear_hover' || lastChanged) return true;
+    return before.hoverPresent === hoverPresent && before.hoverId === hoverId;
+  },
+);
 
-/** @always */
-export const selectionSameIsNoOp = (before: { selectionId: Id }) => {
+export const selectionSameIsNoOp = TLA.always((before: { selectionId: Id }) => {
   if ((lastAction !== 'set_selection' && lastAction !== 'clear_selection') || lastChanged) return true;
   return before.selectionId === selectionId;
-};
+});
 
 /** Changing a hover/selection always leaves a valid normalized state. */
 export const hoverStateValid = () =>

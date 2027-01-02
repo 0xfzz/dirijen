@@ -28,12 +28,7 @@ import type {
 import { AdapterInvalidError, isRecord, never } from '@dirijen/protocol';
 
 export type PolicyAction =
-  | 'allow_once'
-  | 'allow_always'
-  | 'reject_once'
-  | 'reject_always'
-  | 'abort'
-  | 'defer';
+  'allow_once' | 'allow_always' | 'reject_once' | 'reject_always' | 'abort' | 'defer';
 
 export const POLICY_ACTIONS: readonly PolicyAction[] = [
   'allow_once',

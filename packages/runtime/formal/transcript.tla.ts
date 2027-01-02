@@ -9,11 +9,13 @@
  * tool event has exactly one `tool_call` block for `t1` whose status matches the
  * latest tool result; a non-rolled-back stream with a permission request has
  * exactly one attention block for `r1` matching the latest answer/expiry;
- * `@always` rollback cuts projection at turn start.
+ * `TLA.always` rollback cuts projection at turn start.
  * No constraints or symmetry reductions.
  * Exclusions: persistence log replay, UI selection/copy isolation, compaction folding.
  */
+
 import type { StreamItem } from '@dirijen/protocol';
+import { TLA } from 'tla';
 import { project } from '../src/transcript.ts';
 
 type RuntimeItem = Extract<StreamItem, { stream: 'runtime' }>;
@@ -230,8 +232,7 @@ export const attentionBlocksMatchLatestOutcome = () => {
   return count === 1;
 };
 
-/** @always */
-export const rollbackCutsProjection = (before: { items: StreamItem[] }) => {
+export const rollbackCutsProjection = TLA.always((before: { items: StreamItem[] }) => {
   const last = items[items.length - 1];
   if (last === undefined || last.stream !== 'runtime' || last.event.type !== 'session.rolledBack') {
     return true;
@@ -249,4 +250,4 @@ export const rollbackCutsProjection = (before: { items: StreamItem[] }) => {
     if (message.seq >= cut) return false;
   }
   return true;
-};
+});

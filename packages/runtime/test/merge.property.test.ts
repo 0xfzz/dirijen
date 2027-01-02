@@ -86,8 +86,8 @@ const usageArb: fc.Arbitrary<Usage> = fc.record(
   { requiredKeys: [] },
 );
 
-test('property: sequential partial usage reports merge defined fields and preserve the rest', () => {
-  fc.assert(
+test('property: sequential partial usage reports merge defined fields and preserve the rest', async () => {
+  await fc.assert(
     fc.property(usageArb, usageArb, (first, second) => {
       const reduce = createEventReducer(inertDeps());
       const session = freshSession();
@@ -119,8 +119,8 @@ const quotaWindowArb: fc.Arbitrary<QuotaWindow> = fc.record(
   { requiredKeys: ['status'] },
 );
 
-test('property: sequential quota reports for one window merge defined fields into a single window', () => {
-  fc.assert(
+test('property: sequential quota reports for one window merge defined fields into a single window', async () => {
+  await fc.assert(
     fc.property(
       fc.record({
         limitType: fc.option(fc.string(), { nil: undefined }),
@@ -159,8 +159,8 @@ test('property: sequential quota reports for one window merge defined fields int
   );
 });
 
-test('property: quota reports for distinct windows append in arrival order', () => {
-  fc.assert(
+test('property: quota reports for distinct windows append in arrival order', async () => {
+  await fc.assert(
     fc.property(fc.string(), quotaWindowArb, quotaWindowArb, (base, first, second) => {
       const session = freshSession();
       const reduce = createEventReducer(inertDeps());

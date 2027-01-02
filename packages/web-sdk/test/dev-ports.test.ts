@@ -182,7 +182,7 @@ test('watchPlugin uses injected watcher, timers, and host reload ports', async (
 
   onChange?.();
   const pendingHandle = scheduled.at(-1)?.handle;
-  handle.close();
+  await handle.close();
   assert.equal(watcherClosed, true);
   assert.ok(cleared.includes(pendingHandle));
 });

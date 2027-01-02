@@ -105,12 +105,7 @@ const AMBIENT_TIME_PATTERN = /\bDate\.now\s*\(|\bMath\.random\s*\(|\bnew\s+Date\
 const IMPORT_PATTERN = /(?:\bfrom\s+|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*)['"]([^'"]+)['"]/g;
 
 export type BoundaryRule =
-  | 'node-import'
-  | 'bun-api'
-  | 'global-access'
-  | 'dom-global'
-  | 'raw-fetch'
-  | 'ambient-time';
+  'node-import' | 'bun-api' | 'global-access' | 'dom-global' | 'raw-fetch' | 'ambient-time';
 
 export interface BoundaryFinding {
   readonly rule: BoundaryRule;

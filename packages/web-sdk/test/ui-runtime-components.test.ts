@@ -130,6 +130,7 @@ async function withUiDom(
     'HTMLTextAreaElement',
     'Node',
     'Element',
+    'EventTarget',
     'Event',
     'InputEvent',
     'CustomEvent',
@@ -198,6 +199,7 @@ async function withUiDom(
     HTMLTextAreaElement: win.HTMLTextAreaElement,
     Node: win.Node,
     Element: win.Element,
+    EventTarget: win.EventTarget,
     Event: win.Event,
     InputEvent: win.InputEvent,
     CustomEvent: win.CustomEvent,
@@ -254,7 +256,7 @@ test('ui/lib/format & utils: pure helpers, clipboard fallback, and portal resolu
   assert.equal(formatFileSize(2 * 1024 * 1024), '2.0 MB');
   assert.equal(await copyToClipboard('x'), false);
 
-  fc.assert(
+  await fc.assert(
     fc.property(fc.string(), fc.integer({ min: 1, max: 10 }), (cwd, seg) => {
       assert.equal(typeof folderName(cwd), 'string');
       assert.equal(typeof shortPath(cwd, seg), 'string');

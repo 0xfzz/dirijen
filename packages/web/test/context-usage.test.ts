@@ -392,8 +392,8 @@ test('the estimate counts tool results and stops at the last compaction', () => 
   assert.equal(estimateTranscript([before, msg('assistant', [compacted])]), 0);
 });
 
-test('property: a completed reading is always a percentage between 0 and 100', () => {
-  fc.assert(
+test('property: a completed reading is always a percentage between 0 and 100', async () => {
+  await fc.assert(
     fc.property(
       fc.option(fc.nat(), { nil: undefined }),
       fc.option(fc.integer({ min: 1 }), { nil: undefined }),

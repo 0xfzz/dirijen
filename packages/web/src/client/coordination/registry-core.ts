@@ -148,13 +148,7 @@ export interface CoordinationEventFormatterCore extends CoordinationEventFormatt
 }
 
 export type CoordinationEventCategory =
-  | 'all'
-  | 'lifecycle'
-  | 'messages'
-  | 'attention'
-  | 'workspace'
-  | 'state'
-  | 'recipes';
+  'all' | 'lifecycle' | 'messages' | 'attention' | 'workspace' | 'state' | 'recipes';
 
 import { COORDINATOR_SEAT_FORMATTERS } from './detached/seat-formatters.ts';
 import { classifyAnswer, summarizeMessageBody } from './message-text.ts';

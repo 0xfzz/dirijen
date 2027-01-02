@@ -156,8 +156,7 @@ export function sessionIdFromAccessToken(token: string | null): string | null {
 }
 
 export type AuthBroadcastMessage =
-  | { type: 'refreshed'; accessToken: string; expiresAt: number }
-  | { type: 'logged-out' };
+  { type: 'refreshed'; accessToken: string; expiresAt: number } | { type: 'logged-out' };
 
 export function normalizeAuthPathPrefix(prefix: string): string {
   const trimmed = prefix.trim();

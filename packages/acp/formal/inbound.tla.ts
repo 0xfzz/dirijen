@@ -41,6 +41,8 @@
  *
  * @covers packages/acp/src/transport/inbound.ts
  */
+import { TLA } from 'tla';
+
 type FrameCase =
   | 'malformed_envelope'
   | 'response_settled'
@@ -872,21 +874,21 @@ export const interruptsRequireClose = () => closed || interruptedFibers === 0;
 
 export const interruptFailureRequiresClose = () => !interruptFailureLogged || closed;
 
-/** @always */
-export const closedNeverReopens = (before: { closed: boolean }) => !before.closed || closed;
+export const closedNeverReopens = TLA.always((before: { closed: boolean }) => !before.closed || closed);
 
-/** @always */
-export const closedStepNeverStartsDispatch = (before: { closed: boolean }) =>
-  !before.closed || (closed && activeDispatches === 0 && lastDispatchEvent !== 'started');
+export const closedStepNeverStartsDispatch = TLA.always(
+  (before: { closed: boolean }) =>
+    !before.closed || (closed && activeDispatches === 0 && lastDispatchEvent !== 'started'),
+);
 
-/** @always */
-export const interruptedFibersNeverDecrease = (before: { interruptedFibers: 0 | 1 | 2 }) =>
-  interruptedFibers >= before.interruptedFibers;
+export const interruptedFibersNeverDecrease = TLA.always(
+  (before: { interruptedFibers: 0 | 1 | 2 }) => interruptedFibers >= before.interruptedFibers,
+);
 
-/** @always */
-export const questionFailureLogNeverClears = (before: { questionFailureLogged: boolean }) =>
-  !before.questionFailureLogged || questionFailureLogged;
+export const questionFailureLogNeverClears = TLA.always(
+  (before: { questionFailureLogged: boolean }) => !before.questionFailureLogged || questionFailureLogged,
+);
 
-/** @always */
-export const interruptFailureLogNeverClears = (before: { interruptFailureLogged: boolean }) =>
-  !before.interruptFailureLogged || interruptFailureLogged;
+export const interruptFailureLogNeverClears = TLA.always(
+  (before: { interruptFailureLogged: boolean }) => !before.interruptFailureLogged || interruptFailureLogged,
+);

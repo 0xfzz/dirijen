@@ -88,14 +88,7 @@ type TurnPreset =
   | 'effort_no_catalogue'
   | 'effort_absent_allowed';
 type HarnessState =
-  | 'starting'
-  | 'idle'
-  | 'working'
-  | 'blocked'
-  | 'cancelled'
-  | 'exited'
-  | 'errored'
-  | 'unknown';
+  'starting' | 'idle' | 'working' | 'blocked' | 'cancelled' | 'exited' | 'errored' | 'unknown';
 
 interface CapSet {
   selectModel: CapFlag;

@@ -222,8 +222,7 @@ export type DisplayNodeRendererEntry = DisplayNodeRenderer | DisplayNodeRenderer
 export type DisplayNodeRendererMap = Readonly<Record<string, DisplayNodeRendererEntry>>;
 
 export type DisplayNodeRendererMapLike =
-  | DisplayNodeRendererMap
-  | ReadonlyMap<string, DisplayNodeRendererEntry>;
+  DisplayNodeRendererMap | ReadonlyMap<string, DisplayNodeRendererEntry>;
 
 export interface DisplayNodeRendererRegistry {
   get(type: string): DisplayNodeRenderer | undefined;
@@ -243,8 +242,7 @@ export interface DisplayNodeRendererRegistry {
 export type DisplayNodeRenderersSource = DisplayNodeRendererRegistry | DisplayNodeRendererMapLike;
 
 export type DisplayNodeRenderersInitial =
-  | DisplayNodeRenderersSource
-  | readonly DisplayNodeRendererRegisterRequest[];
+  DisplayNodeRenderersSource | readonly DisplayNodeRendererRegisterRequest[];
 
 export interface DisplayAction {
   readonly id: string;

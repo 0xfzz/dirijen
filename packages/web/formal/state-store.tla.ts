@@ -29,6 +29,8 @@
  * (separate `state-schemas.tla.ts`), `getDraft` malformed references_json
  * warning path, `createdAt = Date.now()` fallback values.
  */
+import { TLA } from 'tla';
+
 type WorkspaceId = 'w1' | 'w2';
 type SessionId = 's1' | 's2';
 type PaneId = 'p1' | 'p2';
@@ -79,12 +81,7 @@ interface PaneRow {
 
 type SeedPreset = 'seed_full' | 'seed_w1' | 'seed_no_history';
 type SnapshotScenario =
-  | 'empty'
-  | 'w1_only'
-  | 'w1_empty_panes'
-  | 'both_meta'
-  | 'orphan_meta'
-  | 'auth_snapshot';
+  'empty' | 'w1_only' | 'w1_empty_panes' | 'both_meta' | 'orphan_meta' | 'auth_snapshot';
 type SaveOutcome = 'commit' | 'rollback';
 type DraftPreset = 's1_a_ref' | 's1_empty' | 's1_b_text' | 's2_b_ref' | 's2_empty' | 's2_c_text';
 type HistoryPreset = 's1_w1_a' | 's1_w1_b' | 's1_w1_blank' | 's2_w2_b' | 's1_w2_a' | 's2_w1_a';
@@ -559,34 +556,35 @@ const samePaneRows = (a: PaneRow[], b: PaneRow[]): boolean => {
   return true;
 };
 
-/** @always */
-export const rejectedWritesLeaveTablesUnchanged = (before: {
-  workspaces: WorkspaceRow[];
-  meta: MetaRow[];
-  drafts: DraftRow[];
-  history: HistoryRow[];
-  panes: PaneRow[];
-  nextHistoryId: number;
-}) => {
-  if (
-    lastOp !== 'save_rolled_back' &&
-    lastOp !== 'draft_fk_error' &&
-    lastOp !== 'history_fk_error' &&
-    lastOp !== 'history_blank' &&
-    lastOp !== 'history_duplicate_skipped' &&
-    lastOp !== 'history_bound'
-  ) {
-    return true;
-  }
-  return (
-    sameWorkspaceRows(before.workspaces, workspaces) &&
-    sameMetaRows(before.meta, meta) &&
-    sameDraftRows(before.drafts, drafts) &&
-    sameHistoryRows(before.history, history) &&
-    samePaneRows(before.panes, panes) &&
-    before.nextHistoryId === nextHistoryId
-  );
-};
+export const rejectedWritesLeaveTablesUnchanged = TLA.always(
+  (before: {
+    workspaces: WorkspaceRow[];
+    meta: MetaRow[];
+    drafts: DraftRow[];
+    history: HistoryRow[];
+    panes: PaneRow[];
+    nextHistoryId: number;
+  }) => {
+    if (
+      lastOp !== 'save_rolled_back' &&
+      lastOp !== 'draft_fk_error' &&
+      lastOp !== 'history_fk_error' &&
+      lastOp !== 'history_blank' &&
+      lastOp !== 'history_duplicate_skipped' &&
+      lastOp !== 'history_bound'
+    ) {
+      return true;
+    }
+    return (
+      sameWorkspaceRows(before.workspaces, workspaces) &&
+      sameMetaRows(before.meta, meta) &&
+      sameDraftRows(before.drafts, drafts) &&
+      sameHistoryRows(before.history, history) &&
+      samePaneRows(before.panes, panes) &&
+      before.nextHistoryId === nextHistoryId
+    );
+  },
+);
 
 export const noOrphanMetaWorkspace = () => {
   for (const row of meta) {

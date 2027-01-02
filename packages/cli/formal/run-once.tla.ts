@@ -17,6 +17,8 @@
  * result construction fields (`nativeId`, `stopReason` fallback), `AbortSignal`
  * forwarding, `onNoAnswer` defaulting.
  */
+import { TLA } from 'tla';
+
 type Runtime = 'absent' | 'open' | 'closed';
 type PolicyPhase = 'none' | 'pending' | 'applied' | 'skipped' | 'failed';
 type SessionPhase = 'none' | 'created' | 'prompted' | 'collected';
@@ -167,8 +169,7 @@ export const failureNeverDeliversSuccess = () => failureStep === 'none' || outco
 export const closedWithoutFailureRequiresCompletedBody = () =>
   runtime !== 'closed' || failureStep !== 'none' || (session === 'collected' && eventsCollected);
 
-/** @always */
-export const policyPhaseOnlyAdvances = (before: { policyPhase: PolicyPhase }) => {
+export const policyPhaseOnlyAdvances = TLA.always((before: { policyPhase: PolicyPhase }) => {
   if (
     before.policyPhase === 'applied' ||
     before.policyPhase === 'failed' ||
@@ -180,37 +181,36 @@ export const policyPhaseOnlyAdvances = (before: { policyPhase: PolicyPhase }) =>
     return policyPhase === 'pending' || policyPhase === 'applied' || policyPhase === 'failed';
   }
   return true;
-};
+});
 
-/** @always */
-export const sessionProgressNeverRegresses = (before: { session: SessionPhase }) => {
+export const sessionProgressNeverRegresses = TLA.always((before: { session: SessionPhase }) => {
   if (before.session === 'created') {
     return session === 'created' || session === 'prompted' || session === 'collected';
   }
   if (before.session === 'prompted') return session === 'prompted' || session === 'collected';
   if (before.session === 'collected') return session === 'collected';
   return true;
-};
+});
 
-/** @always */
-export const collectedEventsNeverClear = (before: { eventsCollected: boolean }) =>
-  !before.eventsCollected || eventsCollected;
+export const collectedEventsNeverClear = TLA.always(
+  (before: { eventsCollected: boolean }) => !before.eventsCollected || eventsCollected,
+);
 
-/** @always */
-export const runtimeNeverReopens = (before: { runtime: Runtime }) =>
-  before.runtime !== 'closed' || runtime === 'closed';
+export const runtimeNeverReopens = TLA.always(
+  (before: { runtime: Runtime }) => before.runtime !== 'closed' || runtime === 'closed',
+);
 
-/** @always */
-export const failureStepNeverChanges = (before: { failureStep: FailureStep }) =>
-  before.failureStep === 'none' || failureStep === before.failureStep;
+export const failureStepNeverChanges = TLA.always(
+  (before: { failureStep: FailureStep }) =>
+    before.failureStep === 'none' || failureStep === before.failureStep,
+);
 
-/** @always */
-export const finishedNeverClears = (before: { finished: boolean }) => !before.finished || finished;
+export const finishedNeverClears = TLA.always(
+  (before: { finished: boolean }) => !before.finished || finished,
+);
 
-/** @always */
-export const failureFreezesBody = (before: {
-  failureStep: FailureStep;
-  session: SessionPhase;
-  eventsCollected: boolean;
-}) =>
-  before.failureStep === 'none' || (session === before.session && eventsCollected === before.eventsCollected);
+export const failureFreezesBody = TLA.always(
+  (before: { failureStep: FailureStep; session: SessionPhase; eventsCollected: boolean }) =>
+    before.failureStep === 'none' ||
+    (session === before.session && eventsCollected === before.eventsCollected),
+);

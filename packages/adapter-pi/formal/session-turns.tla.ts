@@ -28,6 +28,8 @@
  * shell/compact channels, process exit (`session-exit.tla.ts`), exact queue
  * waiter wakeups (the cancellation close is abstracted to `cancelled`).
  */
+import { TLA } from 'tla';
+
 type GeneratorState = 'stopped' | 'open' | 'cancelled' | 'finished';
 type ActiveChannel = 'none' | 't1' | 't2';
 type T1Outcome = 'none' | 'cancelled' | 'end_turn';
@@ -165,11 +167,12 @@ export const settledTurn1DoesNotArmStaleFence = () =>
 export const cancelledTurn1IsDetached = () =>
   t1Outcome !== 'cancelled' || (g1 !== 'open' && activeChannel !== 't1');
 
-/** @always */
-export const completedChannelsStayCompleted = (before: { g1: GeneratorState; g2: GeneratorState }) => {
-  if (before.g1 === 'finished' && g1 !== 'finished') return false;
-  if (before.g1 === 'cancelled' && g1 !== 'cancelled' && g1 !== 'finished') return false;
-  if (before.g2 === 'finished' && g2 !== 'finished') return false;
-  if (before.g2 === 'cancelled' && g2 !== 'cancelled' && g2 !== 'finished') return false;
-  return true;
-};
+export const completedChannelsStayCompleted = TLA.always(
+  (before: { g1: GeneratorState; g2: GeneratorState }) => {
+    if (before.g1 === 'finished' && g1 !== 'finished') return false;
+    if (before.g1 === 'cancelled' && g1 !== 'cancelled' && g1 !== 'finished') return false;
+    if (before.g2 === 'finished' && g2 !== 'finished') return false;
+    if (before.g2 === 'cancelled' && g2 !== 'cancelled' && g2 !== 'finished') return false;
+    return true;
+  },
+);

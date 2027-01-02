@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { affectedModels, citedSources } from './lib/formal-affected.ts';
 import { resolveFormalBase, runFormalPassed } from './lib/formal-base.ts';
 import {
@@ -41,7 +41,7 @@ test('formal selection preserves the default all-model contract', () => {
 });
 
 test('formal selection is deterministic, rooted, and deduplicated', async () => {
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.subarray(models),
       fc.subarray(['packages/a', 'plugins/c', 'packages/a/formal/b.tla.ts']),
@@ -66,8 +66,8 @@ test('formal selection is deterministic, rooted, and deduplicated', async () => 
   );
 });
 
-test('formal sharding partitions all models evenly without overlap', () => {
-  fc.assert(
+test('formal sharding partitions all models evenly without overlap', async () => {
+  await fc.assert(
     fc.property(
       fc
         .array(fc.string({ minLength: 1 }), { minLength: 1, maxLength: 60 })
@@ -89,7 +89,7 @@ test('formal sharding partitions all models evenly without overlap', () => {
   assert.throws(() => parseFormalShard('abc'), /<index>\/<total>/);
 });
 
-test('formal shard planning skips empty runs, keeps small sets on one runner, and caps large sets', () => {
+test('formal shard planning skips empty runs, keeps small sets on one runner, and caps large sets', async () => {
   assert.deepEqual(planFormalShards(0), { count: 0, total: 0, shards: [] });
   assert.deepEqual(planFormalShards(1), { count: 1, total: 1, shards: [1] });
   assert.deepEqual(planFormalShards(20), { count: 20, total: 1, shards: [1] });
@@ -99,7 +99,7 @@ test('formal shard planning skips empty runs, keeps small sets on one runner, an
   assert.throws(() => planFormalShards(-1), /non-negative integer/);
   assert.throws(() => planFormalShards(10, { perShard: 0 }), /positive integer/);
   assert.throws(() => planFormalShards(10, { maxShards: 0 }), /positive integer/);
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.integer({ min: 0, max: 500 }),
       fc.integer({ min: 1, max: 100 }),
@@ -167,8 +167,8 @@ test('a model that cannot load, skips an export, or narrows a bound is invalid',
   assert.equal(judgeRun(run({ stdout: '' })).verdict, 'invalid');
 });
 
-test('a run that was cut off is never reported as holding', () => {
-  fc.assert(
+test('a run that was cut off is never reported as holding', async () => {
+  await fc.assert(
     fc.property(
       fc.record({
         status: fc.option(fc.integer({ min: 0, max: 255 })),

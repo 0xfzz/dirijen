@@ -75,7 +75,7 @@ function assertQuotaWindows(windows: ReturnType<typeof quotaWindowsFromAgyUsage>
   }
 }
 
-test('property: quotaWindowsFromAgyUsage never throws and yields well-formed windows on arbitrary payloads', () => {
+test('property: quotaWindowsFromAgyUsage never throws and yields well-formed windows on arbitrary payloads', async () => {
   const bucketArb = fc.record({
     window: fc.constantFrom('weekly', '5h', 'daily', 'five_hour', 'monthly', ''),
     remaining: fc.oneof(
@@ -107,7 +107,7 @@ test('property: quotaWindowsFromAgyUsage never throws and yields well-formed win
       })),
     }));
 
-  fc.assert(
+  await fc.assert(
     fc.property(fc.jsonValue(), structuredArb, (garbage, structured) => {
       for (const payload of [garbage, structured, { command: { data: structured } }]) {
         const windows = quotaWindowsFromAgyUsage(payload);
@@ -118,8 +118,8 @@ test('property: quotaWindowsFromAgyUsage never throws and yields well-formed win
   );
 });
 
-test('property: a quota bucket converts remaining fraction to a clamped used percent, unless disabled', () => {
-  fc.assert(
+test('property: a quota bucket converts remaining fraction to a clamped used percent, unless disabled', async () => {
+  await fc.assert(
     fc.property(
       fc.integer({ min: -2_000, max: 3_000 }),
       fc.boolean(),
@@ -189,7 +189,7 @@ function assertConversationRows(text: string): ReturnType<typeof conversationsFr
   return sessions;
 }
 
-test('property: conversationsFromTable never throws, keeps only uuid rows newest-first, and preserves generated rows', () => {
+test('property: conversationsFromTable never throws, keeps only uuid rows newest-first, and preserves generated rows', async () => {
   const garbageArb = fc
     .array(
       fc.constantFrom(
@@ -213,7 +213,7 @@ test('property: conversationsFromTable never throws, keeps only uuid rows newest
     { maxLength: 4 },
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(garbageArb, idsArb, detailsArb, (garbage, idIndexes, details) => {
       assertConversationRows(garbage);
       const ids = idIndexes.map((index) => CONVERSATION_UUIDS[index] ?? CONVERSATION_UUIDS[0]);
@@ -258,7 +258,7 @@ const PATH_SEGMENTS = [
   'under_score',
 ] as const;
 
-test('property: workspacePath never throws, only yields absolute paths, and round-trips absolute and file:// paths', () => {
+test('property: workspacePath never throws, only yields absolute paths, and round-trips absolute and file:// paths', async () => {
   const inputArb = fc.oneof(
     fc.record({ kind: fc.constant('raw' as const), value: fc.string({ maxLength: 40 }) }),
     fc.record({
@@ -267,7 +267,7 @@ test('property: workspacePath never throws, only yields absolute paths, and roun
     }),
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(inputArb, (input) => {
       if (input.kind === 'raw') {
         const result = workspacePath(input.value);
@@ -302,7 +302,7 @@ const JUNK_WORKSPACE_ENTRIES: readonly unknown[] = [
   true,
 ];
 
-test('property: firstWorkspace skips leading junk to the first usable workspace, identically as JSON text or a list', () => {
+test('property: firstWorkspace skips leading junk to the first usable workspace, identically as JSON text or a list', async () => {
   const junkArb = fc.array(fc.constantFrom(...JUNK_WORKSPACE_ENTRIES), { maxLength: 3 });
   const trailingArb = fc.array(
     fc.oneof(
@@ -312,7 +312,7 @@ test('property: firstWorkspace skips leading junk to the first usable workspace,
     { maxLength: 2 },
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.jsonValue(),
       junkArb,
@@ -341,14 +341,14 @@ test('property: firstWorkspace skips leading junk to the first usable workspace,
   );
 });
 
-test('property: workspacesFromMetadata never throws and maps only usable summaries to absolute directories', () => {
+test('property: workspacesFromMetadata never throws and maps only usable summaries to absolute directories', async () => {
   const entryArb = fc.record({
     id: fc.constantFrom('s1', 's2', 's3'),
     workspace: fc.constantFrom(...VALID_WORKSPACES.map((w) => w.uri), ...JUNK_WORKSPACE_ENTRIES),
     shape: fc.constantFrom('list', 'json', 'no-summary', 'garbage'),
   });
 
-  fc.assert(
+  await fc.assert(
     fc.property(fc.jsonValue(), fc.array(entryArb, { maxLength: 4 }), (garbage, entries) => {
       const garbageMap = workspacesFromMetadata(garbage);
       assert.ok(garbageMap instanceof Map, 'arbitrary input still yields a Map');
@@ -419,7 +419,7 @@ function assertMcpRows(rows: ReturnType<typeof parseAgyMcpTable>): void {
   }
 }
 
-test('property: parseAgyMcpTable never throws on arbitrary text and preserves generated rows with normalised status/transport', () => {
+test('property: parseAgyMcpTable never throws on arbitrary text and preserves generated rows with normalised status/transport', async () => {
   const garbageArb = fc
     .array(fc.constantFrom('', '  ', 'NAME  TYPE  STATUS', 'garbage line', 'a  stdio', 'x  http  enabled'), {
       maxLength: 5,
@@ -432,7 +432,7 @@ test('property: parseAgyMcpTable never throws on arbitrary text and preserves ge
     targetKind: fc.constantFrom('none', 'cmd', 'url'),
   });
 
-  fc.assert(
+  await fc.assert(
     fc.property(garbageArb, fc.array(rowArb, { maxLength: 4 }), (garbage, specs) => {
       assertMcpRows(parseAgyMcpTable(garbage));
       const lines = specs.map((spec) => {
@@ -485,10 +485,9 @@ const pbNum = (num: number, v: number): number[] => [...pbVarint(num * 8), ...pb
 const pbBytes = (...parts: number[][]): Uint8Array => Uint8Array.from(parts.flat());
 
 type EncodedFieldSpec =
-  | { kind: 'value'; num: number; value: number }
-  | { kind: 'bytes'; num: number; text: string };
+  { kind: 'value'; num: number; value: number } | { kind: 'bytes'; num: number; text: string };
 
-test('property: decode never throws on arbitrary bytes and round-trips encoded varint/length-delimited fields', () => {
+test('property: decode never throws on arbitrary bytes and round-trips encoded varint/length-delimited fields', async () => {
   const fieldArb: fc.Arbitrary<EncodedFieldSpec> = fc.oneof(
     fc.record({
       kind: fc.constant('value' as const),
@@ -506,7 +505,7 @@ test('property: decode never throws on arbitrary bytes and round-trips encoded v
     fc.array(fieldArb, { maxLength: 4 }).map((fields) => ({ kind: 'encoded' as const, fields })),
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(inputArb, (input) => {
       if (input.kind === 'raw') {
         const fields = decode(input.bytes);
@@ -560,7 +559,7 @@ const modelStep = (idx: number, text: string): AgyStep => ({
   payload: pbBytes(pbNum(1, 15), pbMsg(5, pbBytes(stampFor(idx))), pbMsg(20, pbBytes(pbMsg(1, text)))),
 });
 
-test('property: messagesFromSteps preserves user/model text, coalesces model runs, and never throws on arbitrary steps', () => {
+test('property: messagesFromSteps preserves user/model text, coalesces model runs, and never throws on arbitrary steps', async () => {
   const specArb = fc.record({
     kind: fc.constantFrom('user', 'model', 'other'),
     text: relaxedTextArb,
@@ -571,7 +570,7 @@ test('property: messagesFromSteps preserves user/model text, coalesces model run
     payload: fc.uint8Array({ maxLength: 16 }),
   });
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.array(specArb, { maxLength: 6 }),
       fc.array(arbitraryStepArb, { maxLength: 5 }),
@@ -657,7 +656,7 @@ test('property: messagesFromSteps preserves user/model text, coalesces model run
   );
 });
 
-test('property: parseAgyLoginStatus maps exit/text branches to the AuthState shapes and preserves a signed-in account', () => {
+test('property: parseAgyLoginStatus maps exit/text branches to the AuthState shapes and preserves a signed-in account', async () => {
   const lineArb = fc.constantFrom(
     '',
     'Signed in as user@example.com (Google)',
@@ -671,7 +670,7 @@ test('property: parseAgyLoginStatus maps exit/text branches to the AuthState sha
     provider: fc.constantFrom('Google', 'GitHub', ''),
   });
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.constantFrom(-1, 0, 1, 2, 127),
       lineArb,
@@ -713,7 +712,7 @@ test('property: parseAgyLoginStatus maps exit/text branches to the AuthState sha
   );
 });
 
-test('property: questionFromUpdate never throws on arbitrary JSON and preserves generated ask_question prompts/options', () => {
+test('property: questionFromUpdate never throws on arbitrary JSON and preserves generated ask_question prompts/options', async () => {
   const specArb = fc.record({
     prompt: phraseArb,
     multi: fc.boolean(),
@@ -749,7 +748,7 @@ test('property: questionFromUpdate never throws on arbitrary JSON and preserves 
     }
   };
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.jsonValue(),
       fc.array(specArb, { minLength: 1, maxLength: 3 }),
@@ -810,7 +809,7 @@ test('property: questionFromUpdate never throws on arbitrary JSON and preserves 
   );
 });
 
-test('property: backgroundFromUpdate never throws on arbitrary JSON and maps generated start/finish texts to task events', () => {
+test('property: backgroundFromUpdate never throws on arbitrary JSON and maps generated start/finish texts to task events', async () => {
   const taskIdPattern = /^[A-Za-z0-9._-]+\/task-\d+$/;
   const specArb = fc.record({
     conv: fc.constantFrom('conv-1', 's1', 'abc_2'),
@@ -846,7 +845,7 @@ test('property: backgroundFromUpdate never throws on arbitrary JSON and maps gen
     }
   };
 
-  fc.assert(
+  await fc.assert(
     fc.property(fc.jsonValue(), specArb, (garbage, spec) => {
       assertEventShape(backgroundFromUpdate(garbage));
 

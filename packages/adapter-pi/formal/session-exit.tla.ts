@@ -21,6 +21,8 @@
  * (`events.tla.ts`), attention/UI requests, abort, concurrent sends, exact
  * error text, close-before-exit.
  */
+import { TLA } from 'tla';
+
 type ActivePhase = 'idle' | 'prompt_pending' | 'streaming';
 type QueueState = 'open' | 'idle_failed' | 'fatal_error_pending' | 'turn_completed_pending' | 'exited_empty';
 type NextResult = 'none' | 'fatal_error' | 'turn_completed' | 'queue_error';
@@ -146,33 +148,34 @@ export const errorExitOutcomeRequiresDrainedCompleted = () =>
   sendOutcome !== 'error_from_exit' ||
   (exited && (lastNext === 'turn_completed' || lastNext === 'queue_error') && queueState === 'exited_empty');
 
-/** @always */
-export const exitStepRules = (before: {
-  activePhase: ActivePhase;
-  exited: boolean;
-  exitHadActiveTurn: boolean;
-  queueFailed: boolean;
-  queueState: QueueState;
-  lastNext: NextResult;
-}) => {
-  if (!before.exited && exited) {
-    const wasActive = isActive(before.activePhase);
-    if (queueFailed !== true || exitHadActiveTurn !== wasActive) return false;
-    return queueState === (wasActive ? 'fatal_error_pending' : 'idle_failed');
-  }
-  if (!before.exited) return queueState === 'open' && lastNext === 'none' && !queueFailed;
-  if (!exited || !queueFailed) return false;
-  if (before.queueState === 'open') return false;
-  if (before.queueState === 'fatal_error_pending') {
-    if (queueState === 'fatal_error_pending') return lastNext === before.lastNext;
-    return queueState === 'turn_completed_pending' && lastNext === 'fatal_error';
-  }
-  if (before.queueState === 'turn_completed_pending') {
-    if (queueState === 'turn_completed_pending') return lastNext === before.lastNext;
-    return queueState === 'exited_empty' && lastNext === 'turn_completed';
-  }
-  if (before.queueState === 'idle_failed') {
-    return queueState === 'idle_failed' && (lastNext === 'none' || lastNext === 'queue_error');
-  }
-  return queueState === 'exited_empty' && (lastNext === before.lastNext || lastNext === 'queue_error');
-};
+export const exitStepRules = TLA.always(
+  (before: {
+    activePhase: ActivePhase;
+    exited: boolean;
+    exitHadActiveTurn: boolean;
+    queueFailed: boolean;
+    queueState: QueueState;
+    lastNext: NextResult;
+  }) => {
+    if (!before.exited && exited) {
+      const wasActive = isActive(before.activePhase);
+      if (queueFailed !== true || exitHadActiveTurn !== wasActive) return false;
+      return queueState === (wasActive ? 'fatal_error_pending' : 'idle_failed');
+    }
+    if (!before.exited) return queueState === 'open' && lastNext === 'none' && !queueFailed;
+    if (!exited || !queueFailed) return false;
+    if (before.queueState === 'open') return false;
+    if (before.queueState === 'fatal_error_pending') {
+      if (queueState === 'fatal_error_pending') return lastNext === before.lastNext;
+      return queueState === 'turn_completed_pending' && lastNext === 'fatal_error';
+    }
+    if (before.queueState === 'turn_completed_pending') {
+      if (queueState === 'turn_completed_pending') return lastNext === before.lastNext;
+      return queueState === 'exited_empty' && lastNext === 'turn_completed';
+    }
+    if (before.queueState === 'idle_failed') {
+      return queueState === 'idle_failed' && (lastNext === 'none' || lastNext === 'queue_error');
+    }
+    return queueState === 'exited_empty' && (lastNext === before.lastNext || lastNext === 'queue_error');
+  },
+);

@@ -18,6 +18,8 @@
  * interruptions, `setMode` mode translation, close semantics (separate model),
  * concurrent send/control (source notes a turn never runs during a control operation).
  */
+import { TLA } from 'tla';
+
 type SendOutcome = 'none' | 'completed' | 'fatal_error' | 'eof' | 'aborted';
 type SendEventEffect =
   | 'none'
@@ -29,20 +31,9 @@ type SendEventEffect =
   | 'turn_completed'
   | 'eof_error_and_completed';
 type SendLine =
-  | 'blank'
-  | 'normal'
-  | 'session_started'
-  | 'nonfatal_error'
-  | 'fatal_error'
-  | 'turn_completed'
-  | 'eof';
+  'blank' | 'normal' | 'session_started' | 'nonfatal_error' | 'fatal_error' | 'turn_completed' | 'eof';
 type ControlOutcome =
-  | 'none'
-  | 'success_reply'
-  | 'success_no_reply'
-  | 'refused'
-  | 'timeout_eof'
-  | 'timeout_pending';
+  'none' | 'success_reply' | 'success_no_reply' | 'refused' | 'timeout_eof' | 'timeout_pending';
 type ControlLine = 'none' | 'blank' | 'invalid_json' | 'non_answer' | 'answer_ok' | 'answer_refused' | 'eof';
 
 let sendActive = false;
@@ -217,46 +208,39 @@ export const controlLineResolutionMatchesOutcome = () => {
 export const noReplyControlReturnsWithoutWaiting = () =>
   controlOutcome !== 'success_no_reply' || (!controlActive && lastControlLine === 'none');
 
-/** @always */
-export const lineRequestStepRules = (before: {
-  underlyingPending: 0 | 1 | 2;
-  sendActive: boolean;
-  controlActive: boolean;
-}) => {
-  if (underlyingPending > 1) return false;
-  if (underlyingPending > before.underlyingPending) {
-    return before.underlyingPending === 0 && underlyingPending === 1;
-  }
-  if (underlyingPending < before.underlyingPending) {
-    return !(sendActive || controlActive) || underlyingPending === 1;
-  }
-  return true;
-};
+export const lineRequestStepRules = TLA.always(
+  (before: { underlyingPending: 0 | 1 | 2; sendActive: boolean; controlActive: boolean }) => {
+    if (underlyingPending > 1) return false;
+    if (underlyingPending > before.underlyingPending) {
+      return before.underlyingPending === 0 && underlyingPending === 1;
+    }
+    if (underlyingPending < before.underlyingPending) {
+      return !(sendActive || controlActive) || underlyingPending === 1;
+    }
+    return true;
+  },
+);
 
-/** @always */
-export const controlTimeoutStepRules = (before: {
-  controlActive: boolean;
-  controlOutcome: ControlOutcome;
-  underlyingPending: 0 | 1 | 2;
-}) => {
-  if (before.controlActive && controlOutcome === 'timeout_pending') {
-    return !controlActive && before.underlyingPending === 1 && underlyingPending === before.underlyingPending;
-  }
-  return true;
-};
+export const controlTimeoutStepRules = TLA.always(
+  (before: { controlActive: boolean; controlOutcome: ControlOutcome; underlyingPending: 0 | 1 | 2 }) => {
+    if (before.controlActive && controlOutcome === 'timeout_pending') {
+      return (
+        !controlActive && before.underlyingPending === 1 && underlyingPending === before.underlyingPending
+      );
+    }
+    return true;
+  },
+);
 
-/** @always */
-export const skippedControlLineStepRules = (before: {
-  controlActive: boolean;
-  controlSkipped: boolean;
-  lastControlLine: ControlLine;
-}) => {
-  if (
-    !before.controlSkipped &&
-    controlSkipped &&
-    (lastControlLine === 'blank' || lastControlLine === 'invalid_json' || lastControlLine === 'non_answer')
-  ) {
-    return controlActive;
-  }
-  return true;
-};
+export const skippedControlLineStepRules = TLA.always(
+  (before: { controlActive: boolean; controlSkipped: boolean; lastControlLine: ControlLine }) => {
+    if (
+      !before.controlSkipped &&
+      controlSkipped &&
+      (lastControlLine === 'blank' || lastControlLine === 'invalid_json' || lastControlLine === 'non_answer')
+    ) {
+      return controlActive;
+    }
+    return true;
+  },
+);

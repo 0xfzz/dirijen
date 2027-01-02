@@ -9,8 +9,8 @@ import {
 } from '../src/server/agent-tools.ts';
 import { fcParams } from './setup-fc.ts';
 
-test('property: schema/arg validation never throws and unsupported keywords always fail closed', () => {
-  fc.assert(
+test('property: schema/arg validation never throws and unsupported keywords always fail closed', async () => {
+  await fc.assert(
     fc.property(fc.jsonValue(), fc.jsonValue(), (schema, args) => {
       const schemaCheck = validateAgentToolSchema(schema);
       assert.equal(typeof schemaCheck.ok, 'boolean');
@@ -26,7 +26,7 @@ test('property: schema/arg validation never throws and unsupported keywords alwa
   );
 
   const unsupported = ['$ref', 'oneOf', 'anyOf', 'allOf', 'not', 'pattern', 'format', 'if', 'then', 'else'];
-  fc.assert(
+  await fc.assert(
     fc.property(fc.constantFrom(...unsupported), fc.jsonValue(), (keyword, value) => {
       const schema = { type: 'object', [keyword]: value };
       const check = validateAgentToolSchema(schema);
@@ -167,8 +167,8 @@ const schemaForSpec = (spec: PropSpec): AgentToolJsonSchema => {
   };
 };
 
-test('property: generated valid schemas accept generated valid objects and reject mutations', () => {
-  fc.assert(
+test('property: generated valid schemas accept generated valid objects and reject mutations', async () => {
+  await fc.assert(
     fc.property(fc.array(propSpecArb, { minLength: 1, maxLength: 4 }), (specs) => {
       const names = specs.map((_, index) => `p${index}`);
       const schema = {
@@ -269,8 +269,8 @@ const sortedOracleSnapshot = (oracle: Map<PluginId, OracleGeneration>) =>
       hasGuide: state.guideBinding !== null,
     }));
 
-test('property: registry matches an independent generation/disposal oracle and snapshots stay immutable', () => {
-  fc.assert(
+test('property: registry matches an independent generation/disposal oracle and snapshots stay immutable', async () => {
+  await fc.assert(
     fc.property(fc.array(registryOpArb, { maxLength: 35 }), (ops) => {
       const registry = createAgentToolRegistry();
       const oracle = new Map<PluginId, OracleGeneration>();

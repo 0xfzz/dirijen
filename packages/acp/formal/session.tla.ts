@@ -23,6 +23,8 @@
  * exact timeout durations/error text, background inbound handler close, Effect
  * fiber internals, `runAcp` one-shot process cleanup (`run.tla.ts`).
  */
+import { TLA } from 'tla';
+
 type Phase = 'spawned' | 'setup_pending' | 'ready' | 'failed';
 type SetupOutcome = 'pending' | 'ok' | 'error' | 'exit' | 'timeout';
 type SendOutcome = 'none' | 'started' | 'process_ended';
@@ -167,36 +169,35 @@ export const controlExitErrorRequiresDead = () => lastControl !== 'exit_error' |
 
 export const childStopsAtMostOnce = () => childStops <= 1;
 
-/** @always */
-export const setupOutcomeSettlesOnce = (before: { setupOutcome: SetupOutcome }) =>
-  before.setupOutcome === 'pending' || setupOutcome === before.setupOutcome;
+export const setupOutcomeSettlesOnce = TLA.always(
+  (before: { setupOutcome: SetupOutcome }) =>
+    before.setupOutcome === 'pending' || setupOutcome === before.setupOutcome,
+);
 
-/** @always */
-export const deadProcessNeverRevives = (before: { phase: Phase; processAlive: boolean }) =>
-  before.processAlive || phase === 'spawned' || !processAlive;
+export const deadProcessNeverRevives = TLA.always(
+  (before: { phase: Phase; processAlive: boolean }) =>
+    before.processAlive || phase === 'spawned' || !processAlive,
+);
 
-/** @always */
-export const failedNeverReopens = (before: { phase: Phase }) =>
-  before.phase !== 'failed' || phase === 'failed';
+export const failedNeverReopens = TLA.always(
+  (before: { phase: Phase }) => before.phase !== 'failed' || phase === 'failed',
+);
 
-/** @always */
-export const childStopCountNeverDecreases = (before: { childStops: 0 | 1 }) =>
-  childStops >= before.childStops;
+export const childStopCountNeverDecreases = TLA.always(
+  (before: { childStops: 0 | 1 }) => childStops >= before.childStops,
+);
 
-/** @always */
-export const terminalControlSettlesOnce = (before: {
-  controlPhase: ControlPhase;
-  lastControl: ControlOutcome;
-}) => {
-  if (before.controlPhase === 'idle' || before.controlPhase === 'pending') return true;
-  return controlPhase === before.controlPhase && lastControl === before.lastControl;
-};
+export const terminalControlSettlesOnce = TLA.always(
+  (before: { controlPhase: ControlPhase; lastControl: ControlOutcome }) => {
+    if (before.controlPhase === 'idle' || before.controlPhase === 'pending') return true;
+    return controlPhase === before.controlPhase && lastControl === before.lastControl;
+  },
+);
 
-/** @always */
-export const phaseStepRules = (before: { phase: Phase; processAlive: boolean }) => {
+export const phaseStepRules = TLA.always((before: { phase: Phase; processAlive: boolean }) => {
   if (before.phase === 'spawned') return phase === 'spawned' || phase === 'setup_pending';
   if (before.phase === 'setup_pending')
     return phase === 'setup_pending' || phase === 'ready' || phase === 'failed';
   if (before.phase === 'ready') return phase === 'ready' && (before.processAlive || !processAlive);
   return phase === 'failed';
-};
+});

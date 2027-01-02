@@ -21,6 +21,8 @@
  * fibers, child stop/graceful-exit waiting, key reuse after cleanup, and
  * `createCoreCliRunner`.
  */
+import { TLA } from 'tla';
+
 type Slot = 'k1' | 'k2';
 type Key = Slot | 'none';
 type LastEvent =
@@ -215,16 +217,13 @@ export const closeClearsEveryPendingKey = () =>
 export const eofClearsEveryPendingKey = () =>
   lastEvent !== 'eof' || (ended && !p1 && !p2 && lastKey === 'none');
 
-/** @always */
-export const endedNeverClears = (before: { ended: boolean }) => !before.ended || ended;
+export const endedNeverClears = TLA.always((before: { ended: boolean }) => !before.ended || ended);
 
-/** @always */
-export const closedNeverReopens = (before: { closed: boolean }) => !before.closed || closed;
+export const closedNeverReopens = TLA.always((before: { closed: boolean }) => !before.closed || closed);
 
-/** @always */
-export const pendingCountNeverGrowsAfterClose = (before: { p1: boolean; p2: boolean }) => {
+export const pendingCountNeverGrowsAfterClose = TLA.always((before: { p1: boolean; p2: boolean }) => {
   if (!closed && !ended) return true;
   const beforeCount = (before.p1 ? 1 : 0) + (before.p2 ? 1 : 0);
   const afterCount = (p1 ? 1 : 0) + (p2 ? 1 : 0);
   return afterCount <= beforeCount;
-};
+});

@@ -13,8 +13,8 @@ import { isProcessAlive, parseProcStatStartTime, processStartId } from '../src/p
 const statLine = (comm: string, start: number): string =>
   `42 (${comm}) S ${Array.from({ length: 18 }, (_, i) => i).join(' ')} ${start} 0 0`;
 
-test('property: the start time is read from field 22 whatever the command name contains', () => {
-  fc.assert(
+test('property: the start time is read from field 22 whatever the command name contains', async () => {
+  await fc.assert(
     fc.property(fc.string(), fc.nat(), (comm, start) => {
       assert.equal(parseProcStatStartTime(statLine(comm, start)), String(start));
     }),
@@ -23,13 +23,13 @@ test('property: the start time is read from field 22 whatever the command name c
   assert.equal(parseProcStatStartTime('1 (x) S'), undefined);
 });
 
-test('property: an identity matches only the same boot and start time', () => {
+test('property: an identity matches only the same boot and start time', async () => {
   const identity = (boot: string, start: number) =>
     processStartId(42, {
       platform: 'linux',
       readFile: (path) => (path.endsWith('boot_id') ? `${boot}\n` : statLine('p', start)),
     });
-  fc.assert(
+  await fc.assert(
     fc.property(fc.uuid(), fc.uuid(), fc.nat(), fc.nat(), (bootA, bootB, a, b) => {
       assert.equal(identity(bootA, a) === identity(bootB, b), bootA === bootB && a === b);
     }),

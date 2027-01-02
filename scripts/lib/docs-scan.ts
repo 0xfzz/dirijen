@@ -21,12 +21,7 @@ import { scanExportClaims } from './doc-claims.ts';
 import { docPackageDir, type ExportScanContext, normalizeDocPath } from './doc-exports.ts';
 
 export type DocsRule =
-  | 'doc-link'
-  | 'doc-script'
-  | 'state-root'
-  | 'api-export'
-  | 'test-count'
-  | 'formal-count';
+  'doc-link' | 'doc-script' | 'state-root' | 'api-export' | 'test-count' | 'formal-count';
 
 export interface DocsFinding {
   readonly rule: DocsRule;

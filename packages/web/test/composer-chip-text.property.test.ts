@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cutReferenceToken, segmentPromptText } from '@dirijen/web-sdk';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { carryCaret, spliceBesideChips } from '../src/client/composer/editor/editor-dom.ts';
 import { findMentionPaletteMatch } from '../src/client/composer/mention/grammar.ts';
 
@@ -19,8 +19,8 @@ const prose = fc
   .array(fc.constantFrom('a', ' ', '  ', '\n', '    ', ',', 'é'), { maxLength: 30 })
   .map((p) => p.join(''));
 
-test('removing a chip changes nothing but the chip and the spaces after it', () => {
-  fc.assert(
+test('removing a chip changes nothing but the chip and the spaces after it', async () => {
+  await fc.assert(
     fc.property(prose, prose, fc.nat(80), (head, tail, at) => {
       const text = `${head} @a.ts ${tail}`;
       const caret = Math.min(at, text.length);
@@ -33,8 +33,8 @@ test('removing a chip changes nothing but the chip and the spaces after it', () 
   );
 });
 
-test('pasting or typing beside a chip never dissolves it', () => {
-  fc.assert(
+test('pasting or typing beside a chip never dissolves it', async () => {
+  await fc.assert(
     fc.property(fc.string({ maxLength: 12 }), fc.boolean(), (chunk, after) => {
       fc.pre(!chunk.includes('@'));
       const text = 'see @a.ts now';
@@ -49,8 +49,8 @@ test('pasting or typing beside a chip never dissolves it', () => {
   );
 });
 
-test('the caret stays with the text around it when something else is removed', () => {
-  fc.assert(
+test('the caret stays with the text around it when something else is removed', async () => {
+  await fc.assert(
     fc.property(fc.string(), fc.string({ minLength: 1 }), fc.string(), fc.nat(), (head, gone, tail, at) => {
       const before = `${head}${gone}${tail}`;
       const after = `${head}${tail}`;

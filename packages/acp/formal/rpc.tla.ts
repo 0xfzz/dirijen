@@ -22,6 +22,8 @@
  * `replyErrorMessage` helper in `transport/protocol.ts` (modeled by
  * `protocol.tla.ts`); error taxonomy tags remain unchanged here.
  */
+import { TLA } from 'tla';
+
 let pending = 0;
 let nextId = 0;
 let closed = false;
@@ -57,19 +59,14 @@ export const closedMeansNoPending = () => !closed || pending === 0;
 export const rejectedAfterCloseLeavesNoPending = () =>
   lastRequest !== 'rejected_closed' || (closed && pending === 0);
 
-/** @always */
-export const closedNeverReopens = (before: { closed: boolean }) => !before.closed || closed;
+export const closedNeverReopens = TLA.always((before: { closed: boolean }) => !before.closed || closed);
 
-/** @always */
-export const idsNeverDecrease = (before: { nextId: number }) => nextId >= before.nextId;
+export const idsNeverDecrease = TLA.always((before: { nextId: number }) => nextId >= before.nextId);
 
-/** @always */
-export const closedStepNeverAllocatesOrAddsPending = (before: {
-  closed: boolean;
-  pending: number;
-  nextId: number;
-}) => {
-  if (!closed) return true;
-  if (!before.closed) return pending === 0;
-  return pending === 0 && nextId === before.nextId;
-};
+export const closedStepNeverAllocatesOrAddsPending = TLA.always(
+  (before: { closed: boolean; pending: number; nextId: number }) => {
+    if (!closed) return true;
+    if (!before.closed) return pending === 0;
+    return pending === 0 && nextId === before.nextId;
+  },
+);

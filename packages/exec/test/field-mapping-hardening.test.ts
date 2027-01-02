@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { isRecord } from '@dirijen/protocol';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { compileRules } from '../src/adapters/common/rules.ts';
 
 const forbiddenMarker = '__dirijen_audit_forbidden_marker';

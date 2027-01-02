@@ -17,6 +17,8 @@
  * shaping/tail-quiet/lifetime hold (`turn.tla.ts`), handshake order
  * (`handshake.tla.ts`), abort listener mechanics, exact error text.
  */
+import { TLA } from 'tla';
+
 type Phase = 'idle' | 'handshaking' | 'turning' | 'done' | 'failed';
 
 let phase: Phase = 'idle';
@@ -87,15 +89,14 @@ export const liveOnlyWhileRunning = () => processAlive === (phase === 'handshaki
 
 export const spawnedCanHandshake = () => phase !== 'idle' || (!processAlive && childStops === 0);
 
-/** @always */
-export const terminalNeverReopens = (before: { phase: Phase }) =>
-  before.phase !== 'done' && before.phase !== 'failed' ? true : phase === before.phase;
+export const terminalNeverReopens = TLA.always((before: { phase: Phase }) =>
+  before.phase !== 'done' && before.phase !== 'failed' ? true : phase === before.phase,
+);
 
-/** @always */
-export const phaseStepRules = (before: { phase: Phase }) => {
+export const phaseStepRules = TLA.always((before: { phase: Phase }) => {
   if (before.phase === 'idle') return phase === 'idle' || phase === 'handshaking';
   if (before.phase === 'handshaking')
     return phase === 'handshaking' || phase === 'turning' || phase === 'failed';
   if (before.phase === 'turning') return phase === 'turning' || phase === 'done' || phase === 'failed';
   return phase === before.phase;
-};
+});

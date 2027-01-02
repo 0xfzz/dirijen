@@ -22,8 +22,8 @@ const askArb = fc.record(
 );
 const asksArb = fc.uniqueArray(askArb, { selector: askKey, maxLength: 12 });
 
-test('waiting order keeps every live ask, oldest first, whatever the input order', () => {
-  fc.assert(
+test('waiting order keeps every live ask, oldest first, whatever the input order', async () => {
+  await fc.assert(
     fc.property(asksArb, fc.integer({ min: 0, max: 40 }), (asks, now) => {
       const waiting = selectWaiting(asks, now);
       assert.equal(waiting.length, asks.filter((a) => a.expiresAt === undefined || a.expiresAt > now).length);
@@ -35,8 +35,8 @@ test('waiting order keeps every live ask, oldest first, whatever the input order
   );
 });
 
-test('repeated jumps visit every blocked agent exactly once per cycle', () => {
-  fc.assert(
+test('repeated jumps visit every blocked agent exactly once per cycle', async () => {
+  await fc.assert(
     fc.property(asksArb, (asks) => {
       const agents = new Set(asks.map((a) => a.sessionId));
       const visited: string[] = [];
@@ -53,8 +53,8 @@ test('repeated jumps visit every blocked agent exactly once per cycle', () => {
   );
 });
 
-test('no ask is announced twice, none from the first list, and only waiting ones', () => {
-  fc.assert(
+test('no ask is announced twice, none from the first list, and only waiting ones', async () => {
+  await fc.assert(
     fc.property(fc.array(fc.tuple(asksArb, fc.boolean()), { maxLength: 8 }), (steps) => {
       let state = INITIAL_ANNOUNCE_STATE;
       const announced = new Set<string>();
@@ -74,7 +74,7 @@ test('no ask is announced twice, none from the first list, and only waiting ones
   );
 });
 
-test('notification text depends only on the kind and the count', () => {
+test('notification text depends only on the kind and the count', async () => {
   const content = fc.record({
     title: fc.string(),
     detail: fc.string(),
@@ -82,7 +82,7 @@ test('notification text depends only on the kind and the count', () => {
     path: fc.string(),
   });
   const kinds = fc.oneof(fc.constantFrom('permission', 'question', 'plan', 'limit'), fc.string());
-  fc.assert(
+  await fc.assert(
     fc.property(fc.array(fc.tuple(kinds, content, content), { minLength: 1, maxLength: 4 }), (entries) => {
       const build = (side: 1 | 2): AttentionRequest[] =>
         entries.map((entry, index) => ({

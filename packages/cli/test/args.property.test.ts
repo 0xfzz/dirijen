@@ -113,8 +113,8 @@ function oracle(flat: readonly string[]): Oracle {
   return { strings, bools, positionals };
 }
 
-test('property: argv parsing matches the descriptor oracle for generated flag tokens', () => {
-  fc.assert(
+test('property: argv parsing matches the descriptor oracle for generated flag tokens', async () => {
+  await fc.assert(
     fc.property(fc.array(unitArb, { maxLength: 16 }), (tokens) => {
       const rest = flatten(tokens);
       const args = parseArgs(['recall', ...rest]);
@@ -143,8 +143,8 @@ test('property: argv parsing matches the descriptor oracle for generated flag to
   );
 });
 
-test('property: unknown flags reject with an error naming the flag and command', () => {
-  fc.assert(
+test('property: unknown flags reject with an error naming the flag and command', async () => {
+  await fc.assert(
     fc.property(
       fc
         .string({ minLength: 1, maxLength: 20, unit: 'binary' })

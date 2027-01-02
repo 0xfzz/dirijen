@@ -21,6 +21,7 @@
  * `readJsonFrom` parsing specifics beyond torn/empty, two runtime processes
  * racing between attempts (loop modeled atomically per acquire).
  */
+import { TLA } from 'tla';
 
 type LockFile = 'absent' | 'own' | 'foreign_alive' | 'foreign_dead' | 'torn';
 type Scenario = 'fresh' | 'own_unheld' | 'own_held' | 'foreign_dead' | 'foreign_alive' | 'torn';
@@ -138,46 +139,41 @@ export const ownershipInvariant = () =>
 
 export const acquireAlwaysReportsOutcome = () => lastOp !== 'acquire' || result !== 'idle';
 
-/** @always */
-export const acquireOutcomeMatchesSource = (before: {
-  lock: LockFile;
-  held: boolean;
-  locked: boolean;
-  contending: boolean;
-}) => {
-  if (lastOp !== 'acquire') return true;
-  if (before.contending) return result === 'locked';
-  if (before.lock === 'foreign_alive') return result === 'locked';
-  if (before.lock === 'own' && before.held) return result === 'locked';
-  return result === 'ok';
-};
+export const acquireOutcomeMatchesSource = TLA.always(
+  (before: { lock: LockFile; held: boolean; locked: boolean; contending: boolean }) => {
+    if (lastOp !== 'acquire') return true;
+    if (before.contending) return result === 'locked';
+    if (before.lock === 'foreign_alive') return result === 'locked';
+    if (before.lock === 'own' && before.held) return result === 'locked';
+    return result === 'ok';
+  },
+);
 
-/** @always */
-export const acquireRefusalPreservesOwnership = (before: { locked: boolean; held: boolean }) => {
+export const acquireRefusalPreservesOwnership = TLA.always((before: { locked: boolean; held: boolean }) => {
   if (lastOp !== 'acquire' || result !== 'locked') return true;
   return locked === before.locked && held === before.held;
-};
+});
 
-/** @always */
-export const liveForeignLockIsNeverRemoved = (before: { lock: LockFile; held: boolean }) => {
+export const liveForeignLockIsNeverRemoved = TLA.always((before: { lock: LockFile; held: boolean }) => {
   if (lastOp !== 'acquire') return true;
   const liveOwned = before.lock === 'own' && before.held;
   if (before.lock === 'foreign_alive' || liveOwned) {
     return lock === before.lock && held === before.held;
   }
   return true;
-};
+});
 
 export const acquireSuccessClaimsOwnership = () => {
   if (lastOp !== 'acquire' || result !== 'ok') return true;
   return locked && held && lock === 'own';
 };
 
-/** @always */
-export const releaseBehaviorMatchesSource = (before: { lock: LockFile; held: boolean; locked: boolean }) => {
-  if (lastOp !== 'release') return true;
-  if (!before.locked) {
-    return !locked && held === before.held && lock === before.lock;
-  }
-  return !locked && !held && lock === 'absent';
-};
+export const releaseBehaviorMatchesSource = TLA.always(
+  (before: { lock: LockFile; held: boolean; locked: boolean }) => {
+    if (lastOp !== 'release') return true;
+    if (!before.locked) {
+      return !locked && held === before.held && lock === before.lock;
+    }
+    return !locked && !held && lock === 'absent';
+  },
+);

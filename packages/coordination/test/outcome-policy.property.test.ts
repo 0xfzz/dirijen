@@ -10,8 +10,8 @@ import {
 } from '../src/policy/outcome.ts';
 import { fcParams } from './setup-fc.ts';
 
-test('outcome-policy.property: tailChars is a bounded suffix and idempotent', () => {
-  fc.assert(
+test('outcome-policy.property: tailChars is a bounded suffix and idempotent', async () => {
+  await fc.assert(
     fc.property(fc.string({ maxLength: 200 }), fc.integer({ min: 1, max: 100 }), (text, max) => {
       const tail = tailChars(text, max);
       assert.ok(tail.length <= max);
@@ -22,8 +22,8 @@ test('outcome-policy.property: tailChars is a bounded suffix and idempotent', ()
   );
 });
 
-test('outcome-policy.property: a rolling buffer equals the tail of everything appended', () => {
-  fc.assert(
+test('outcome-policy.property: a rolling buffer equals the tail of everything appended', async () => {
+  await fc.assert(
     fc.property(
       fc.array(fc.string({ maxLength: 40 }), { maxLength: 12 }),
       fc.integer({ min: 1, max: 60 }),
@@ -36,8 +36,8 @@ test('outcome-policy.property: a rolling buffer equals the tail of everything ap
   );
 });
 
-test('outcome-policy.property: only cut-off and refusal reasons end a turn early', () => {
-  fc.assert(
+test('outcome-policy.property: only cut-off and refusal reasons end a turn early', async () => {
+  await fc.assert(
     fc.property(fc.string({ maxLength: 20 }), (reason) => {
       const verdict = classifyStopReason(reason);
       const early = reason === 'max_tokens' || reason === 'max_turn_requests' || reason === 'refusal';
@@ -48,8 +48,8 @@ test('outcome-policy.property: only cut-off and refusal reasons end a turn early
   assert.equal(classifyStopReason('end_turn'), 'complete');
 });
 
-test('outcome-policy.property: early-end reports fail, stay in bounds and keep the headline', () => {
-  fc.assert(
+test('outcome-policy.property: early-end reports fail, stay in bounds and keep the headline', async () => {
+  await fc.assert(
     fc.property(
       fc.constantFrom('cut_off', 'refused'),
       fc.string({ maxLength: 20 }),

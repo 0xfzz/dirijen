@@ -12,9 +12,9 @@ import { copyContainedFile, isSafeRelativePath, readContainedFile } from '../src
 
 const PARAMS = { numRuns: process.env['FC_PROFILE'] === 'deep' ? 1_000 : 200 };
 
-test('property: a safe path has no root, no parent step and no .git', () => {
+test('property: a safe path has no root, no parent step and no .git', async () => {
   const segment = fc.constantFrom('..', '.', '', 'a', 'b c', '.git', '.Git', '.github', 'C:');
-  fc.assert(
+  await fc.assert(
     fc.property(fc.array(segment, { maxLength: 5 }), fc.constantFrom('/', '\\'), (segments, separator) => {
       const path = segments.join(separator);
       const unsafe =

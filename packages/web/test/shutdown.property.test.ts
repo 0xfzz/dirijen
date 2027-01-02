@@ -70,12 +70,12 @@ test('an echo of the first signal and a repeated hangup do not force', () => {
   assert.deepEqual(host.calls, ['close']);
 });
 
-test('property: close starts once; force happens exactly on the first deliberate repeat', () => {
+test('property: close starts once; force happens exactly on the first deliberate repeat', async () => {
   const event = fc.record({
     signal: fc.constantFrom(...SIGNALS),
     afterMs: fc.constantFrom(0, 1, SIGNAL_ECHO_WINDOW_MS - 1, SIGNAL_ECHO_WINDOW_MS, 5000),
   });
-  fc.assert(
+  await fc.assert(
     fc.property(fc.array(event, { minLength: 1, maxLength: 8 }), (events) => {
       const host = fakeHost();
       let sinceFirst = 0;

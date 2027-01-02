@@ -15,6 +15,8 @@
  * (`packages/runtime/src/store/lock.ts`), liveness OS probing (delegated to the
  * shared `isProcessAlive` implementation), lock-file permissions.
  */
+import { TLA } from 'tla';
+
 type LockKey = 'lock-a' | 'lock-b';
 type ActionTag = 'none' | 'choose_key' | 'claim_a' | 'claim_b' | 'release_a' | 'release_b';
 
@@ -51,29 +53,26 @@ export const release = () => {
 export const claimedKeysAreBooleanSetMembership = () =>
   typeof claimedA === 'boolean' && typeof claimedB === 'boolean';
 
-/** @always */
-export const claimReleaseStepRules = (before: {
-  actionTag: ActionTag;
-  claimedA: boolean;
-  claimedB: boolean;
-}) => {
-  if (actionTag === 'claim_a') {
-    return claimedA && before.claimedB === claimedB;
-  }
-  if (actionTag === 'claim_b') {
-    return claimedB && before.claimedA === claimedA;
-  }
-  if (actionTag === 'release_a') {
-    return !claimedA && before.claimedB === claimedB;
-  }
-  if (actionTag === 'release_b') {
-    return !claimedB && before.claimedA === claimedA;
-  }
-  if (actionTag === 'choose_key') {
-    return before.claimedA === claimedA && before.claimedB === claimedB;
-  }
-  return true;
-};
+export const claimReleaseStepRules = TLA.always(
+  (before: { actionTag: ActionTag; claimedA: boolean; claimedB: boolean }) => {
+    if (actionTag === 'claim_a') {
+      return claimedA && before.claimedB === claimedB;
+    }
+    if (actionTag === 'claim_b') {
+      return claimedB && before.claimedA === claimedA;
+    }
+    if (actionTag === 'release_a') {
+      return !claimedA && before.claimedB === claimedB;
+    }
+    if (actionTag === 'release_b') {
+      return !claimedB && before.claimedA === claimedA;
+    }
+    if (actionTag === 'choose_key') {
+      return before.claimedA === claimedA && before.claimedB === claimedB;
+    }
+    return true;
+  },
+);
 
 export const actionTagMatchesSelectedKeyAndClaimState = () => {
   if (actionTag === 'claim_a') return claimedA && key === 'lock-a';

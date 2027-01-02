@@ -45,7 +45,4 @@ export class AcpModelRejectedError extends Data.TaggedError('AcpModelRejectedErr
 }> {}
 
 export type AcpHandshakeFailure =
-  | AcpHandshakeError
-  | AcpResumeError
-  | AcpModelUnsupportedError
-  | AcpModelRejectedError;
+  AcpHandshakeError | AcpResumeError | AcpModelUnsupportedError | AcpModelRejectedError;

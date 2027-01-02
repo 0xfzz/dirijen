@@ -24,13 +24,7 @@ type AuthResult = 'unknown' | 'authenticated' | 'unauthenticated';
 type ModeModel = 'unset' | 'api-key' | 'oauth-personal' | 'cloud' | 'none';
 type ProviderModel = 'unset' | 'env:A' | 'env:B' | 'env:C' | 'acme';
 type ReasonModel =
-  | 'none'
-  | 'env_missing'
-  | 'no_auth_env'
-  | 'no_file'
-  | 'empty_file'
-  | 'invalid_file'
-  | 'command_rejected';
+  'none' | 'env_missing' | 'no_auth_env' | 'no_file' | 'empty_file' | 'invalid_file' | 'command_rejected';
 type ChecksRun = 0 | 1 | 2 | 3;
 type EnvValue = 'unset' | 'blank' | 'set';
 type FileJson = 'valid' | 'empty' | 'invalid';

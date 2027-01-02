@@ -189,7 +189,7 @@ test('watchPlugin resolves package.json#dirijen plugin id through the shared rea
       },
     },
   });
-  handle.close();
+  await handle.close();
   assert.equal(builds.length, 1);
   assert.deepEqual(reloads, [{ pluginId: 'pkg-watch' }]);
 });

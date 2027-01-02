@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { createCtx, createDefaultSqlDriver } from '@dirijen/platform';
 import { type AgentAdapter, CONTRACT_VERSION, type Message, type StreamItem } from '@dirijen/protocol';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { createBus } from '../src/bus.ts';
 import { canTransition, transition } from '../src/fsm.ts';
 import { createPolicy } from '../src/policy.ts';
@@ -26,7 +26,7 @@ import {
 import { createProjector, project } from '../src/transcript.ts';
 import { fcParams } from './setup-fc.ts';
 
-test('property: RingBuffer matches reference bounded queue across push, shift, at, iter, and clear', () => {
+test('property: RingBuffer matches reference bounded queue across push, shift, at, iter, and clear', async () => {
   const opArb = fc.oneof(
     fc.record({ kind: fc.constant('push' as const), val: fc.integer() }),
     fc.constant({ kind: 'shift' as const }),
@@ -34,7 +34,7 @@ test('property: RingBuffer matches reference bounded queue across push, shift, a
     fc.constant({ kind: 'clear' as const }),
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(fc.integer({ min: 1, max: 8 }), fc.array(opArb, { maxLength: 40 }), (cap, ops) => {
       const rb = new RingBuffer<number>(cap);
       const ref: number[] = [];
@@ -64,8 +64,8 @@ test('property: RingBuffer matches reference bounded queue across push, shift, a
   );
 });
 
-test('property: store-validators enforce full session, attention, and stream shapes', () => {
-  fc.assert(
+test('property: store-validators enforce full session, attention, and stream shapes', async () => {
+  await fc.assert(
     fc.property(fc.anything(), (value) => {
       assert.equal(typeof isSessionRecord(value), 'boolean');
       assert.equal(typeof isStreamItemRecord(value), 'boolean');

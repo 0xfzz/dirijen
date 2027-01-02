@@ -35,8 +35,7 @@ export class RecordValidationError extends Error {
 }
 
 export type RecordParseResult<T> =
-  | { readonly ok: true; readonly value: T }
-  | { readonly ok: false; readonly error: RecordValidationError };
+  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: RecordValidationError };
 
 function formatIssuePath(issue: { readonly path?: readonly unknown[] | undefined }): string {
   if (issue.path === undefined || issue.path.length === 0) return '$';

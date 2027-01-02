@@ -62,6 +62,7 @@
  * anchor restoration (separate `virtual-transcript.tla.ts`), pinned-pill
  * rendering.
  */
+import { TLA } from 'tla';
 import {
   autoFollowOnScroll,
   detectUserScrollUpDecision,
@@ -421,56 +422,51 @@ export const snapClearsUpwardIntent = () => {
   return upwardIntent === false;
 };
 
-/** @always */
-export const upwardIntentNeverSnaps = (before: { upwardIntent: boolean }) => {
+export const upwardIntentNeverSnaps = TLA.always((before: { upwardIntent: boolean }) => {
   if (lastAction !== 'snap') return true;
   return !before.upwardIntent;
-};
+});
 
-/** @always */
-export const snapOnlyWhenFollowing = (before: { autoFollow: boolean }) => {
+export const snapOnlyWhenFollowing = TLA.always((before: { autoFollow: boolean }) => {
   if (lastAction !== 'snap') return true;
   return before.autoFollow === true;
-};
+});
 
-/** @always */
-export const scrollUpDetectedBeforeGrowthSnap = (before: {
-  autoFollow: boolean;
-  jumpActive: boolean;
-  scrollTop: ScrollTopPreset;
-  metricsScrollTop: ScrollTopPreset;
-  scrollHeight: ScrollHeightPreset;
-  clientHeight: ClientHeightPreset;
-}) => {
-  if (before.jumpActive) return true;
-  const pendingUp =
-    before.autoFollow &&
-    before.scrollTop < before.metricsScrollTop - 0.5 &&
-    before.scrollHeight - before.scrollTop - before.clientHeight > 0.5;
-  if (!pendingUp) return true;
-  if (lastAction === 'snap') return false;
-  if (lastAction === 'gesture_up') return autoFollow === false;
-  if (lastAction === 'scroll_event') return autoFollow === false;
-  return true;
-};
+export const scrollUpDetectedBeforeGrowthSnap = TLA.always(
+  (before: {
+    autoFollow: boolean;
+    jumpActive: boolean;
+    scrollTop: ScrollTopPreset;
+    metricsScrollTop: ScrollTopPreset;
+    scrollHeight: ScrollHeightPreset;
+    clientHeight: ClientHeightPreset;
+  }) => {
+    if (before.jumpActive) return true;
+    const pendingUp =
+      before.autoFollow &&
+      before.scrollTop < before.metricsScrollTop - 0.5 &&
+      before.scrollHeight - before.scrollTop - before.clientHeight > 0.5;
+    if (!pendingUp) return true;
+    if (lastAction === 'snap') return false;
+    if (lastAction === 'gesture_up') return autoFollow === false;
+    if (lastAction === 'scroll_event') return autoFollow === false;
+    return true;
+  },
+);
 
-/** @always */
-export const smallUpwardMoveUnpins = (before: {
-  autoFollow: boolean;
-  jumpActive: boolean;
-  metricsScrollTop: ScrollTopPreset;
-}) => {
-  if (lastAction === 'gesture_up' && before.autoFollow) return autoFollow === false;
-  if (lastAction === 'scroll_event' && !before.jumpActive && before.autoFollow) {
-    if (scrollTop < before.metricsScrollTop - 0.5 && currentDistance() > 0.5) {
-      return autoFollow === false;
+export const smallUpwardMoveUnpins = TLA.always(
+  (before: { autoFollow: boolean; jumpActive: boolean; metricsScrollTop: ScrollTopPreset }) => {
+    if (lastAction === 'gesture_up' && before.autoFollow) return autoFollow === false;
+    if (lastAction === 'scroll_event' && !before.jumpActive && before.autoFollow) {
+      if (scrollTop < before.metricsScrollTop - 0.5 && currentDistance() > 0.5) {
+        return autoFollow === false;
+      }
     }
-  }
-  return true;
-};
+    return true;
+  },
+);
 
-/** @always */
-export const topPagingSingleFlightAndProgress = (before: { older: OlderState }) => {
+export const topPagingSingleFlightAndProgress = TLA.always((before: { older: OlderState }) => {
   if (lastAction === 'session_switch') return true;
   if (requestsOf(older) > 2) return false;
   if (loadingOf(older) && requestsOf(older) === 0) return false;
@@ -485,7 +481,7 @@ export const topPagingSingleFlightAndProgress = (before: { older: OlderState }) 
     }
   }
   return true;
-};
+});
 
 export const jumpSettlesBounded = () => {
   if (lastAction === 'jump_capped') return false;

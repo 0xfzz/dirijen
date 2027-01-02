@@ -6,14 +6,7 @@
  * observed by us, not by the harness.
  */
 export type HarnessState =
-  | 'starting'
-  | 'idle'
-  | 'working'
-  | 'blocked'
-  | 'cancelled'
-  | 'exited'
-  | 'errored'
-  | 'unknown';
+  'starting' | 'idle' | 'working' | 'blocked' | 'cancelled' | 'exited' | 'errored' | 'unknown';
 
 /** The subset an adapter may report about itself. */
 export type ReportedState = 'idle' | 'working' | 'blocked' | 'unknown';

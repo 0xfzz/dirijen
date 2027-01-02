@@ -9,15 +9,7 @@ import type { FileSystem } from '@dirijen/protocol';
 
 /** Helper methods implemented by the policy layer over low-level filesystem ops. */
 export type FsHelperMethodName =
-  | 'read'
-  | 'write'
-  | 'append'
-  | 'exists'
-  | 'list'
-  | 'size'
-  | 'remove'
-  | 'createExclusive'
-  | 'chmodIfExists';
+  'read' | 'write' | 'append' | 'exists' | 'list' | 'size' | 'remove' | 'createExclusive' | 'chmodIfExists';
 
 export type FsHelpers = Pick<FileSystem, FsHelperMethodName | 'mkdir'>;
 

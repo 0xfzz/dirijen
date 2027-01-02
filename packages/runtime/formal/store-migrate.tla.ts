@@ -23,6 +23,8 @@
  * Exclusions: actual JSON decoding/validators, fs read/line streaming, SQL
  * transaction rollback/throw, search backfill, session recovery after load.
  */
+import { TLA } from 'tla';
+
 type Bit = 0 | 1;
 type Scenario =
   | 'fresh_empty'
@@ -109,54 +111,52 @@ export const migrate = () => {
   migrationInfoLogged = true;
 };
 
-/** @always */
-export const migrationOnlyIntoEmptyTables = (before: {
-  tableSessions: Bit;
-  tableAttention: Bit;
-  tableEvents: Bit;
-}) => {
-  if (lastOp !== 'migrate') return true;
-  const populated = before.tableSessions !== 0 || before.tableAttention !== 0 || before.tableEvents !== 0;
-  if (!populated) return true;
-  return (
-    tableSessions === before.tableSessions &&
-    tableAttention === before.tableAttention &&
-    tableEvents === before.tableEvents &&
-    importedSessions === 0 &&
-    importedAttention === 0 &&
-    importedEvents === 0 &&
-    !migrationInfoLogged
-  );
-};
+export const migrationOnlyIntoEmptyTables = TLA.always(
+  (before: { tableSessions: Bit; tableAttention: Bit; tableEvents: Bit }) => {
+    if (lastOp !== 'migrate') return true;
+    const populated = before.tableSessions !== 0 || before.tableAttention !== 0 || before.tableEvents !== 0;
+    if (!populated) return true;
+    return (
+      tableSessions === before.tableSessions &&
+      tableAttention === before.tableAttention &&
+      tableEvents === before.tableEvents &&
+      importedSessions === 0 &&
+      importedAttention === 0 &&
+      importedEvents === 0 &&
+      !migrationInfoLogged
+    );
+  },
+);
 
-/** @always */
-export const migrationImportsExactlyValidLegacyWhenFresh = (before: {
-  tableSessions: Bit;
-  tableAttention: Bit;
-  tableEvents: Bit;
-  legacySessions: Bit;
-  legacyAttention: Bit;
-  legacyLogValid: 0 | 1 | 2;
-  legacyLogMalformed: boolean;
-}) => {
-  if (lastOp !== 'migrate') return true;
-  const populated = before.tableSessions !== 0 || before.tableAttention !== 0 || before.tableEvents !== 0;
-  if (populated) return true;
-  const expectedEvents = before.legacyLogValid >= 1 ? 1 : 0;
-  const anyImported = before.legacySessions === 1 || before.legacyAttention === 1 || expectedEvents === 1;
-  if (importedSessions !== before.legacySessions) return false;
-  if (importedAttention !== before.legacyAttention) return false;
-  if (importedEvents !== expectedEvents) return false;
-  if (migrationInfoLogged !== anyImported) return false;
-  if (!anyImported) {
-    return tableSessions === 0 && tableAttention === 0 && tableEvents === 0;
-  }
-  return (
-    tableSessions === importedSessions &&
-    tableAttention === importedAttention &&
-    tableEvents === importedEvents
-  );
-};
+export const migrationImportsExactlyValidLegacyWhenFresh = TLA.always(
+  (before: {
+    tableSessions: Bit;
+    tableAttention: Bit;
+    tableEvents: Bit;
+    legacySessions: Bit;
+    legacyAttention: Bit;
+    legacyLogValid: 0 | 1 | 2;
+    legacyLogMalformed: boolean;
+  }) => {
+    if (lastOp !== 'migrate') return true;
+    const populated = before.tableSessions !== 0 || before.tableAttention !== 0 || before.tableEvents !== 0;
+    if (populated) return true;
+    const expectedEvents = before.legacyLogValid >= 1 ? 1 : 0;
+    const anyImported = before.legacySessions === 1 || before.legacyAttention === 1 || expectedEvents === 1;
+    if (importedSessions !== before.legacySessions) return false;
+    if (importedAttention !== before.legacyAttention) return false;
+    if (importedEvents !== expectedEvents) return false;
+    if (migrationInfoLogged !== anyImported) return false;
+    if (!anyImported) {
+      return tableSessions === 0 && tableAttention === 0 && tableEvents === 0;
+    }
+    return (
+      tableSessions === importedSessions &&
+      tableAttention === importedAttention &&
+      tableEvents === importedEvents
+    );
+  },
+);
 
 export const malformedLegacyLinesNeverImport = () =>
   !(legacyLogMalformed && legacyLogValid === 0 && importedEvents === 1);

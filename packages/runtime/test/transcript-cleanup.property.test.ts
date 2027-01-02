@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { createCtx, createDefaultSqlDriver, openSqlDatabase, type SqlDriver } from '@dirijen/platform';
 import type { Message, Session } from '@dirijen/protocol';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import type { CleanupTranscript } from '../src/store/transcript-cleanup.ts';
 import { missingFromTranscript, presentIn } from '../src/store/transcript-compare.ts';
 import { createStore } from '../src/store.ts';
@@ -236,7 +236,7 @@ test('cleanup loses nothing, whatever the harness can read and wherever it fails
         await rm(dir, { recursive: true, force: true });
       }
     }),
-    { ...fcParams, numRuns: 40, interruptAfterTimeLimit: 60_000 },
+    { ...fcParams, numRuns: 40, plugins: [fc.interruptAfterTimeLimit(60_000, { failOnInterrupt: true })] },
   );
 });
 
@@ -273,11 +273,11 @@ test('a transcript holds a row only when all of it is there', () => {
   assert.ok(!held('tool', 'shell\nok\nsome other output'));
 });
 
-test('one pass finds exactly what separate substring searches would', () => {
+test('one pass finds exactly what separate substring searches would', async () => {
   // A small alphabet makes needles that share their first characters.
   const text = fc.string({ unit: fc.constantFrom('a', 'b', 'é'), maxLength: 200 });
   const cuts = fc.array(fc.tuple(fc.nat(200), fc.nat(60)), { maxLength: 8 });
-  fc.assert(
+  await fc.assert(
     fc.property(text, cuts, fc.array(text, { maxLength: 4 }), (body, slices, others) => {
       const needles = [
         ...slices.map(([from, length]) => body.slice(from, from + length)),

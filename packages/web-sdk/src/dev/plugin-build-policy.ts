@@ -278,8 +278,7 @@ export interface PluginBuildOutcomeInput {
 }
 
 export type PluginBuildOutcome =
-  | { readonly ok: true; readonly message: string }
-  | { readonly ok: false; readonly error: string };
+  { readonly ok: true; readonly message: string } | { readonly ok: false; readonly error: string };
 
 /** Decide the CLI log/error line for a completed build result. */
 export function pluginBuildOutcome(result: PluginBuildOutcomeInput, label: string): PluginBuildOutcome {

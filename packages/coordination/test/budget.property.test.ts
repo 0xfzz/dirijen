@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   addSpend,
   type MeteredEvent,
@@ -81,8 +81,8 @@ function deliver(run: Run, events: readonly MeteredEvent[], rules: UsageProfile)
 
 const fresh = (since = 0): Run => ({ meter: newSessionMeter(since), total: NO_SPEND });
 
-test('accounting is idempotent per event under replays and restarts, and never goes down', () => {
-  fc.assert(
+test('accounting is idempotent per event under replays and restarts, and never goes down', async () => {
+  await fc.assert(
     fc.property(session, profile, fc.array(fc.nat(12), { maxLength: 6 }), (events, rules, replays) => {
       const once = deliver(fresh(), events, rules).total;
       const replayed = fresh();
@@ -100,9 +100,9 @@ test('accounting is idempotent per event under replays and restarts, and never g
   );
 });
 
-test('a turn counts the larger of its request reports and its turn total, never both', () => {
+test('a turn counts the larger of its request reports and its turn total, never both', async () => {
   const requests = fc.array(fc.record({ inputTokens: amount, outputTokens: amount }), { maxLength: 6 });
-  fc.assert(
+  await fc.assert(
     fc.property(requests, fc.constantFrom('sum', 'repeat-last', 'absent'), (steps, ending) => {
       const added = steps.reduce((sum, step) => sum + step.inputTokens + step.outputTokens, 0);
       const last = steps.at(-1);
@@ -127,10 +127,10 @@ test('a turn counts the larger of its request reports and its turn total, never 
   );
 });
 
-test('running session totals are counted as their increments', () => {
+test('running session totals are counted as their increments', async () => {
   const rules: UsageProfile = { ...UNVERIFIED_USAGE_PROFILE, costReport: 'session-total' };
   const increments = fc.array(fc.integer({ min: 0, max: 1_000 }), { minLength: 1, maxLength: 8 });
-  fc.assert(
+  await fc.assert(
     fc.property(increments, (cents) => {
       let running = 0;
       const events = cents.map((step, index): MeteredEvent => {
@@ -149,9 +149,9 @@ test('running session totals are counted as their increments', () => {
   );
 });
 
-test('a run total is the sum of its sessions in any delivery order', () => {
+test('a run total is the sum of its sessions in any delivery order', async () => {
   const sessions = fc.array(fc.tuple(session, profile), { minLength: 1, maxLength: 4 });
-  fc.assert(
+  await fc.assert(
     fc.property(sessions, (all) => {
       const each = all.map(([events, rules]) => deliver(fresh(), events, rules).total);
       const forward = each.reduce(addSpend, NO_SPEND);
@@ -166,8 +166,8 @@ test('a run total is the sum of its sessions in any delivery order', () => {
   );
 });
 
-test('spend from before a session joined the run is not counted', () => {
-  fc.assert(
+test('spend from before a session joined the run is not counted', async () => {
+  await fc.assert(
     fc.property(session, profile, (events, rules) => {
       const { total } = deliver(fresh(100 + events.length), events, rules);
       assert.deepEqual(total, NO_SPEND);
@@ -188,8 +188,8 @@ test('adapter profiles decide whether cached tokens are added', () => {
   assert.equal(count('session-total-reasoning'), 205);
 });
 
-test('budget flags parse exactly or stop startup, and a run setting wins over the host default', () => {
-  fc.assert(
+test('budget flags parse exactly or stop startup, and a run setting wins over the host default', async () => {
+  await fc.assert(
     fc.property(fc.integer({ min: 1, max: 1_000_000_000 }), (tokens) => {
       assert.equal(parseBudgetFlag('tokens', String(tokens)), tokens);
       assert.equal(effectiveLimit('tokens', {}, { tokens }), tokens);

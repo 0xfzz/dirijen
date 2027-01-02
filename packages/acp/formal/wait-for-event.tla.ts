@@ -26,6 +26,8 @@
  *
  * @covers packages/acp/src/transport/turn.ts
  */
+import { TLA } from 'tla';
+
 type Phase = 'idle' | 'holding' | 'waiting' | 'woken' | 'timed_out' | 'expired' | 'aborted' | 'done';
 type TimerStatus = 'none' | 'armed' | 'cleared' | 'fired';
 
@@ -161,16 +163,14 @@ export const noticeOnlyOnExpiry = () => !noticeEmitted || phase === 'expired' ||
 /** A queue wake or timer fire never leaves its timer installed. */
 export const resolvedWaitHasNoTimer = () => (phase !== 'woken' && phase !== 'timed_out') || liveTimers === 0;
 
-/** @always */
-export const clockNeverGoesBackward = (before: { now: number }) => now >= before.now;
+export const clockNeverGoesBackward = TLA.always((before: { now: number }) => now >= before.now);
 
-/** @always */
-export const holdDeadlineNeverResets = (before: {
-  hasSettled: boolean;
-  settledAt: number;
-  holdDeadline: number;
-}) => !before.hasSettled || (settledAt === before.settledAt && holdDeadline === before.holdDeadline);
+export const holdDeadlineNeverResets = TLA.always(
+  (before: { hasSettled: boolean; settledAt: number; holdDeadline: number }) =>
+    !before.hasSettled || (settledAt === before.settledAt && holdDeadline === before.holdDeadline),
+);
 
-/** @always */
-export const terminalNeverReopens = (before: { phase: Phase }) =>
-  (before.phase !== 'aborted' && before.phase !== 'done') || phase === before.phase;
+export const terminalNeverReopens = TLA.always(
+  (before: { phase: Phase }) =>
+    (before.phase !== 'aborted' && before.phase !== 'done') || phase === before.phase,
+);

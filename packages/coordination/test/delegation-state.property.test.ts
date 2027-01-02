@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { StreamItem } from '@dirijen/protocol';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   DELEGATION_TRANSITIONS,
   isOpenDelegation,
@@ -36,8 +36,8 @@ test('only a hand-over lets a planned task start towards its chat', () => {
   }
 });
 
-test('no sequence of events leaves a settled state', () => {
-  fc.assert(
+test('no sequence of events leaves a settled state', async () => {
+  await fc.assert(
     fc.property(fc.array(fc.constantFrom(...events), { maxLength: 30 }), (sequence) => {
       let state: (typeof DELEGATION_STATES)[number] = 'planned';
       for (const event of sequence) {
@@ -77,8 +77,8 @@ const items = fc.array(agentItem, { maxLength: 40 }).map(
     })) as unknown as StreamItem[],
 );
 
-test('only the delegated turn’s own words make its reply, and every read is decidable', () => {
-  fc.assert(
+test('only the delegated turn’s own words make its reply, and every read is decidable', async () => {
+  await fc.assert(
     fc.property(items, fc.boolean(), fc.boolean(), (history, running, blocked) => {
       const turn = readDelegationTurn(history, 'turn_1');
       const own = history.flatMap((item) =>

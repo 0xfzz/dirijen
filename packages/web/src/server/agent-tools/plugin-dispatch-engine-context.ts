@@ -61,8 +61,7 @@ export type HandlerStageResult =
   | { readonly kind: 'ok'; readonly rawResult: unknown };
 
 export type AfterStageResult =
-  | { readonly kind: 'completed' }
-  | { readonly kind: 'ok'; readonly result: unknown };
+  { readonly kind: 'completed' } | { readonly kind: 'ok'; readonly result: unknown };
 
 export const createEngineContext = (
   deps: PluginAgentToolDispatcherDeps,

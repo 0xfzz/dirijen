@@ -14,9 +14,6 @@ updates:
       default-days: 7
     commit-message:
       prefix: chore(deps)
-    ignore:
-      # The model checker: a release can change the rule syntax of every model.
-      - dependency-name: tla
     # One pull request per group, so one bad update does not hold back the rest.
     groups:
       # New linter releases report and reformat differently.
@@ -28,6 +25,9 @@ updates:
         update-types: [minor, patch]
       libraries:
         patterns: ['*']
+        # The model checker gets its own pull request: a release can change
+        # what the formal models prove.
+        exclude-patterns: ['tla']
         update-types: [minor, patch]
   # Actions are pinned to commit ids; this keeps the pins current.
   - package-ecosystem: github-actions

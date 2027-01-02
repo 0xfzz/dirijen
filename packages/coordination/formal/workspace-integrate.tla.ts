@@ -32,6 +32,8 @@
  * journal events, `participant.workspace` store copy update, `fromParticipantId`
  * stacking, knowledge of distinct `rootCwd` keys (one lock key modeled).
  */
+import { TLA } from 'tla';
+
 type Worker = 'w1' | 'w2';
 type Phase = 'idle' | 'checked' | 'running' | 'done';
 type LockOwner = 'none' | 'w1' | 'w2';
@@ -171,27 +173,30 @@ export const integrationMarkedAtMostOnce = () => marks <= 1;
 
 export const marksRequirePresentLease = () => marks === 0 || lease !== 'none';
 
-/** @always */
-export const marksOnlyOnCleanRealIntegration = (before: { marks: number }) =>
-  before.marks === marks ||
-  (!lastDryRun && lastResult !== 'conflict' && lastResult !== 'error' && lease !== 'none');
+export const marksOnlyOnCleanRealIntegration = TLA.always(
+  (before: { marks: number }) =>
+    before.marks === marks ||
+    (!lastDryRun && lastResult !== 'conflict' && lastResult !== 'error' && lease !== 'none'),
+);
 
-/** @always */
-export const dryRunNeverMarks = (before: { marks: number; lastDryRun: boolean }) =>
-  !(lastDryRun && !before.lastDryRun) || before.marks === marks;
+export const dryRunNeverMarks = TLA.always(
+  (before: { marks: number; lastDryRun: boolean }) =>
+    !(lastDryRun && !before.lastDryRun) || before.marks === marks,
+);
 
-/** @always */
-export const conflictNeverMarks = (before: { marks: number }) =>
-  lastResult !== 'conflict' || before.marks === marks;
+export const conflictNeverMarks = TLA.always(
+  (before: { marks: number }) => lastResult !== 'conflict' || before.marks === marks,
+);
 
 export const rootMidBlocksRealIntegration = () => lastResult !== 'integrated' || lastDryRun || !lastRootMid;
 
-/** @always */
-export const worktreeRemovedOnlyOnCleanOutcome = (before: { worktreeExists: boolean }) =>
-  !(before.worktreeExists && !worktreeExists) ||
-  (!lastDryRun &&
-    !lastKeepWorktree &&
-    (lastResult === 'discarded' || (lastResult === 'integrated' && !lastRootMid)));
+export const worktreeRemovedOnlyOnCleanOutcome = TLA.always(
+  (before: { worktreeExists: boolean }) =>
+    !(before.worktreeExists && !worktreeExists) ||
+    (!lastDryRun &&
+      !lastKeepWorktree &&
+      (lastResult === 'discarded' || (lastResult === 'integrated' && !lastRootMid))),
+);
 
 export const readonlyMarksOnlyByDiscard = () =>
   lease !== 'readonly' ||

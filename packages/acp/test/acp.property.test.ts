@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { createEventQueue } from '@dirijen/harness-kit';
 import { createCtx } from '@dirijen/platform';
 import type { AgentEvent, AttentionOutcome, RunOptions } from '@dirijen/protocol/adapter';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { type AcpAdapterSpec, defineAcpAdapter } from '../src/index.ts';
 import { answeredWithin } from '../src/session.ts';
 import { applyMode, applyModel, establishSession } from '../src/transport/handshake.ts';
@@ -34,7 +34,7 @@ function collect<T>(fn: (push: (item: T) => void) => void): T[] {
   return items;
 }
 
-test('property: optionForOutcome maps every AttentionOutcome and fails closed on unknown', () => {
+test('property: optionForOutcome maps every AttentionOutcome and fails closed on unknown', async () => {
   const nativeOptions = [
     { optionId: 'opt_allow_once', kind: 'allow_once' },
     { optionId: 'opt_reject_once', kind: 'reject_once' },
@@ -54,7 +54,7 @@ test('property: optionForOutcome maps every AttentionOutcome and fails closed on
     fc.constant({ type: 'unexpected_variant' } as unknown as AttentionOutcome),
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(outcomeArb, (outcome) => {
       const chosen = optionForOutcome(outcome, nativeOptions);
       if (outcome.type === 'selected') {
@@ -73,8 +73,8 @@ test('property: optionForOutcome maps every AttentionOutcome and fails closed on
   assert.equal(optionForOutcome({ type: 'rejected' }, []).optionId, 'deny');
 });
 
-test('property: commandsFromAcp, planFromAcp, mcpServersToAcp, and promptContentFrom preserve invariants', () => {
-  fc.assert(
+test('property: commandsFromAcp, planFromAcp, mcpServersToAcp, and promptContentFrom preserve invariants', async () => {
+  await fc.assert(
     fc.property(
       fc.array(
         fc.oneof(
@@ -100,7 +100,7 @@ test('property: commandsFromAcp, planFromAcp, mcpServersToAcp, and promptContent
   );
   assert.deepEqual(commandsFromAcp('not-an-array'), []);
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.array(
         fc.oneof(
@@ -128,7 +128,7 @@ test('property: commandsFromAcp, planFromAcp, mcpServersToAcp, and promptContent
     fcParams,
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.array(
         fc.oneof(
@@ -702,7 +702,7 @@ test('defineAcpAdapter getters, stderr logging, runAcp abort/cancel unwind, and 
     });
     try {
       const done = new Promise<void>((resolve) => {
-        rawProc.child.exited.then(() => resolve());
+        void rawProc.child.exited.then(() => resolve());
       });
       await rawProc.child.stop();
       await done;

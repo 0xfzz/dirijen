@@ -21,6 +21,8 @@
  * (`compile-rules.tla.ts` models the rule engine), process-tree stop
  * escalation, stderr drain timing, attachment temp files.
  */
+import { TLA } from 'tla';
+
 type Phase = 'idle' | 'running' | 'completed' | 'failed';
 
 let phase: Phase = 'idle';
@@ -89,13 +91,12 @@ export const nonKeptStdinClosesAtStart = () => phase === 'idle' || keepStdinOpen
 
 export const runningImpliesChildNotStopped = () => phase !== 'running' || childStops === 0;
 
-/** @always */
-export const terminalNeverReopens = (before: { phase: Phase }) =>
-  before.phase !== 'completed' && before.phase !== 'failed' ? true : phase === before.phase;
+export const terminalNeverReopens = TLA.always((before: { phase: Phase }) =>
+  before.phase !== 'completed' && before.phase !== 'failed' ? true : phase === before.phase,
+);
 
-/** @always */
-export const phaseStepRules = (before: { phase: Phase }) => {
+export const phaseStepRules = TLA.always((before: { phase: Phase }) => {
   if (before.phase === 'idle') return phase === 'idle' || phase === 'running';
   if (before.phase === 'running') return phase === 'running' || phase === 'completed' || phase === 'failed';
   return phase === before.phase;
-};
+});

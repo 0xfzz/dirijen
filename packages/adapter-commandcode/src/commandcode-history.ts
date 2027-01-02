@@ -306,10 +306,7 @@ interface CommandCodeBranchNode {
 }
 
 type CommandCodeParsedLine =
-  | { kind: 'skip' }
-  | { kind: 'header' }
-  | { kind: 'invalid-header' }
-  | { kind: 'entry'; entry: EntryRecord };
+  { kind: 'skip' } | { kind: 'header' } | { kind: 'invalid-header' } | { kind: 'entry'; entry: EntryRecord };
 
 function parseCommandCodeLine(raw: string, lineIndex: number, headerSeen: boolean): CommandCodeParsedLine {
   const line = stripTrailingCr(raw);

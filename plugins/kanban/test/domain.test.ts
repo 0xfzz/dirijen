@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   buildBoardView,
   createDefaultBoard,
@@ -176,8 +176,8 @@ test('resolveDefaultColumnId falls back cleanly when todo column has been delete
   assert.equal(restored.value.board.tasks[0]?.columnId, 'done');
 });
 
-test('normalizeBoard is crash-free and preserves contiguous invariants across arbitrary inputs', () => {
-  fc.assert(
+test('normalizeBoard is crash-free and preserves contiguous invariants across arbitrary inputs', async () => {
+  await fc.assert(
     fc.property(fc.anything(), (raw) => {
       const board = normalizeBoard(raw, 5000);
       assert.ok(board.columns.length >= 1 && board.columns.length <= KANBAN_LIMITS.maxColumns);

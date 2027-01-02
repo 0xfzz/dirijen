@@ -176,9 +176,9 @@ function makeFakeChild(
   };
 }
 
-test('property: capabilitiesFor, attentionFor, and validateSpec enforce derivation invariants', () => {
+test('property: capabilitiesFor, attentionFor, and validateSpec enforce derivation invariants', async () => {
   const flag = fc.option(fc.constant('flag-value'), { nil: undefined });
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.record({
         mcpConfig: flag,
@@ -243,7 +243,7 @@ test('property: capabilitiesFor, attentionFor, and validateSpec enforce derivati
     fcParams,
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.boolean(),
       fc.subarray([...ATTENTION_KINDS]),
@@ -284,7 +284,7 @@ test('property: capabilitiesFor, attentionFor, and validateSpec enforce derivati
   const validSlugArb = fc
     .tuple(fc.constantFrom(...'abc012'.split('')), fc.stringMatching(/^[a-z0-9-]{0,10}$/))
     .map(([a, b]) => `${a}${b}`);
-  fc.assert(
+  await fc.assert(
     fc.property(
       validSlugArb,
       fc.boolean(),
@@ -305,7 +305,7 @@ test('property: capabilitiesFor, attentionFor, and validateSpec enforce derivati
   assert.throws(() => validateSpec({ id: '-bad' }), AdapterInvalidError);
 });
 
-test('property: pageNewestFirst paginates chronologically without missing or duplicating items', () => {
+test('property: pageNewestFirst paginates chronologically without missing or duplicating items', async () => {
   const makeMessages = (count: number): Message[] =>
     Array.from({ length: count }, (_, i) => ({
       id: `m${i}`,
@@ -316,7 +316,7 @@ test('property: pageNewestFirst paginates chronologically without missing or dup
       blocks: [{ type: 'text' as const, text: String(i) }],
     }));
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.integer({ min: 0, max: 35 }),
       fc.option(fc.integer({ min: -5, max: 250 }), { nil: undefined }),
@@ -346,8 +346,8 @@ test('property: pageNewestFirst paginates chronologically without missing or dup
   }
 });
 
-test('property: helpers sanitize auth labels, parse epochs, classify errors, resolve dirs, and format text', () => {
-  fc.assert(
+test('property: helpers sanitize auth labels, parse epochs, classify errors, resolve dirs, and format text', async () => {
+  await fc.assert(
     fc.property(
       fc.dictionary(fc.stringMatching(/^[A-Z_]{1,8}$/), fc.string({ maxLength: 10 }), { maxKeys: 5 }),
       fc.option(
@@ -394,7 +394,7 @@ test('property: helpers sanitize auth labels, parse epochs, classify errors, res
   assert.equal(sanitizeAuthLabel('Bearer secret-token'), undefined);
   assert.equal(sanitizeAuthLabel('a'.repeat(45)), undefined);
   const ansiEscapeRe = new RegExp(`${String.fromCharCode(0x1b)}\\[[0-9;]*[a-zA-Z]`);
-  fc.assert(
+  await fc.assert(
     fc.property(fc.string({ maxLength: 120 }), fc.integer({ min: 10, max: 80 }), (raw, maxLen) => {
       const out = sanitizeAuthLabel(raw, maxLen);
       if (out !== undefined) {
@@ -411,7 +411,7 @@ test('property: helpers sanitize auth labels, parse epochs, classify errors, res
   assert.equal(extractTextBlocks('hello'), 'hello');
   assert.equal(extractTextBlocks(123), undefined);
   assert.equal(extractTextBlocks([null, { type: 'text', text: '' }]), undefined);
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.array(fc.string({ minLength: 1, maxLength: 15 }), { minLength: 1, maxLength: 6 }),
       fc.constantFrom('\n', ' '),
@@ -427,7 +427,7 @@ test('property: helpers sanitize auth labels, parse epochs, classify errors, res
   assert.equal(truncateSessionTitle(undefined), undefined);
   assert.equal(truncateSessionTitle('   \n  '), undefined);
   assert.equal(truncateSessionTitle('abcdef', 3), 'abc');
-  fc.assert(
+  await fc.assert(
     fc.property(fc.string({ maxLength: 100 }), fc.integer({ min: 4, max: 40 }), (text, maxLen) => {
       const res = truncateSessionTitle(text, maxLen);
       if (res !== undefined) assert.ok(res.length <= maxLen);
@@ -439,26 +439,26 @@ test('property: helpers sanitize auth labels, parse epochs, classify errors, res
   assert.equal(epochMillis('not-a-date'), undefined);
   assert.equal(epochMillis(0), undefined);
   assert.equal(epochMillis(-50), undefined);
-  fc.assert(
+  await fc.assert(
     fc.property(fc.integer({ min: 1, max: 1e11 }), (secs) => {
       assert.equal(epochMillis(secs), secs * 1000);
     }),
     fcParams,
   );
-  fc.assert(
+  await fc.assert(
     fc.property(fc.integer({ min: 1e11 + 1, max: 1e13 }), (ms) => {
       assert.equal(epochMillis(ms), ms);
     }),
     fcParams,
   );
-  fc.assert(
+  await fc.assert(
     fc.property(fc.anything(), (v) => {
       const q = quotaStatus(v);
       assert.equal(q !== undefined, v === 'allowed' || v === 'warning' || v === 'rejected');
     }),
     fcParams,
   );
-  fc.assert(
+  await fc.assert(
     fc.property(fc.option(fc.integer({ min: 0, max: 150 }), { nil: undefined }), (pct) => {
       const s = quotaStatusForPercent(pct);
       if (pct === undefined || pct < 90) assert.equal(s, 'allowed');
@@ -483,7 +483,7 @@ test('property: helpers sanitize auth labels, parse epochs, classify errors, res
   );
 });
 
-test('property: stripJsonc preserves arbitrary JSON payloads wrapped with comments and trailing commas', () => {
+test('property: stripJsonc preserves arbitrary JSON payloads wrapped with comments and trailing commas', async () => {
   const safeStrArb = fc.stringMatching(/^[a-zA-Z0-9 _.:/\\*-]{0,16}$/);
   const payloadArb = fc.record({
     a: fc.constantFrom('http://example.com//not-a-comment', '/* keep inside string */', 'trailing,'),
@@ -492,7 +492,7 @@ test('property: stripJsonc preserves arbitrary JSON payloads wrapped with commen
     num: fc.integer({ min: -100, max: 100 }),
   });
 
-  fc.assert(
+  await fc.assert(
     fc.property(payloadArb, (rawObj) => {
       const obj = { ...rawObj };
       const jsonc = `{

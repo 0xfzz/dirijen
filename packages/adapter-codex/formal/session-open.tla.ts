@@ -22,6 +22,8 @@
  * post-open session behavior/exit (`app-server-exit.tla.ts`,
  * `app-server-session.tla.ts`), short-lived list/models/quota connects.
  */
+import { TLA } from 'tla';
+
 type Phase = 'spawned' | 'initializing' | 'thread_request' | 'ready' | 'failed';
 type LaunchMode = 'new' | 'resume' | 'fork' | 'fork+resume';
 type ThreadMethod = 'none' | 'start' | 'resume' | 'fork';
@@ -126,35 +128,31 @@ export const failureRecordedOnlyAfterLeavingReadyPath = () =>
   phase === 'ready' ||
   lastFailure !== 'none';
 
-/** @always */
-export const phaseStepRules = (before: {
-  phase: Phase;
-  processAlive: boolean;
-  threadId: 'none' | 'present';
-  closeCalls: 0 | 1;
-}) => {
-  if (before.phase === 'spawned') {
-    if (phase === 'initializing') return processAlive && before.processAlive && closeCalls === 0;
-    if (phase === 'failed') return closeCalls === 1;
-    return phase === 'spawned' && closeCalls === 0;
-  }
-  if (before.phase === 'initializing') {
-    if (phase === 'thread_request') return before.processAlive && processAlive && closeCalls === 0;
-    if (phase === 'failed') return closeCalls === 1;
-    return phase === 'initializing' && closeCalls === 0;
-  }
-  if (before.phase === 'thread_request') {
-    if (phase === 'ready')
-      return before.processAlive && processAlive && threadId === 'present' && closeCalls === 0;
-    if (phase === 'failed') return closeCalls === 1;
-    return phase === 'thread_request' && closeCalls === 0;
-  }
-  if (before.phase === 'ready') {
-    return phase === 'ready' && processAlive === before.processAlive && closeCalls === 0;
-  }
-  return phase === 'failed' && closeCalls === 1;
-};
+export const phaseStepRules = TLA.always(
+  (before: { phase: Phase; processAlive: boolean; threadId: 'none' | 'present'; closeCalls: 0 | 1 }) => {
+    if (before.phase === 'spawned') {
+      if (phase === 'initializing') return processAlive && before.processAlive && closeCalls === 0;
+      if (phase === 'failed') return closeCalls === 1;
+      return phase === 'spawned' && closeCalls === 0;
+    }
+    if (before.phase === 'initializing') {
+      if (phase === 'thread_request') return before.processAlive && processAlive && closeCalls === 0;
+      if (phase === 'failed') return closeCalls === 1;
+      return phase === 'initializing' && closeCalls === 0;
+    }
+    if (before.phase === 'thread_request') {
+      if (phase === 'ready')
+        return before.processAlive && processAlive && threadId === 'present' && closeCalls === 0;
+      if (phase === 'failed') return closeCalls === 1;
+      return phase === 'thread_request' && closeCalls === 0;
+    }
+    if (before.phase === 'ready') {
+      return phase === 'ready' && processAlive === before.processAlive && closeCalls === 0;
+    }
+    return phase === 'failed' && closeCalls === 1;
+  },
+);
 
-/** @always */
-export const failedNeverReopens = (before: { phase: Phase }) =>
-  before.phase !== 'failed' || phase === 'failed';
+export const failedNeverReopens = TLA.always(
+  (before: { phase: Phase }) => before.phase !== 'failed' || phase === 'failed',
+);

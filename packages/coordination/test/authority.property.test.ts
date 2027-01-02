@@ -14,11 +14,11 @@ import {
 } from '../src/index.ts';
 import { fcParams } from './setup-fc.ts';
 
-test('authority.property: monotonic scope, cap, and costTier attenuation never escalate beyond parent', () => {
+test('authority.property: monotonic scope, cap, and costTier attenuation never escalate beyond parent', async () => {
   const costTierArb = fc.constantFrom<CostTier>('free', 'economy', 'standard', 'frontier');
   const scopeArb = fc.subarray([...ALL_COORD_SCOPES]);
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       scopeArb,
       scopeArb,
@@ -56,8 +56,8 @@ test('authority.property: monotonic scope, cap, and costTier attenuation never e
   );
 });
 
-test('authority.property: sanitizeChildEnv always strips DIRIJEN_WEB_* and overwrites DIRIJEN_AGENT_*', () => {
-  fc.assert(
+test('authority.property: sanitizeChildEnv always strips DIRIJEN_WEB_* and overwrites DIRIJEN_AGENT_*', async () => {
+  await fc.assert(
     fc.property(
       fc.dictionary(
         fc.string({ minLength: 1, maxLength: 20 }).filter((k) => !k.includes('=')),

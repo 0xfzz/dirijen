@@ -87,13 +87,7 @@ const GALLERY_COMPONENT_FILES = [
 ] as const;
 
 export type GallerySectionId =
-  | 'all'
-  | 'foundations'
-  | 'primitives'
-  | 'components'
-  | 'composed'
-  | 'templates'
-  | 'workspace';
+  'all' | 'foundations' | 'primitives' | 'components' | 'composed' | 'templates' | 'workspace';
 
 export interface GallerySectionRenderContext {
   readonly matches: (text: string) => boolean;

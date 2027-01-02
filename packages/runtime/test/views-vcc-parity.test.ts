@@ -442,7 +442,7 @@ test('VCC parity — generic IR normalization strips reminders, markup turns, in
   assert.ok(full.markdown.includes('[image: artifact_'));
 });
 
-test('VCC parity — normalization helpers are pure and idempotent on synthetic inputs', () => {
+test('VCC parity — normalization helpers are pure and idempotent on synthetic inputs', async () => {
   assert.equal(stripNoiseMarkup('<system-reminder>x</system-reminder>\nalpha'), 'alpha');
   assert.equal(stripNoiseMarkup('<system-reminder/>beta'), 'beta');
   assert.equal(isPureMarkup('<div>\n</div>'), true);
@@ -456,7 +456,7 @@ test('VCC parity — normalization helpers are pure and idempotent on synthetic 
     'keep',
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(fc.string({ maxLength: 200 }), (text) => {
       const once = normalizeIrText(text, true);
       assert.equal(normalizeIrText(once, true), once, 'normalize(normalize(x)) === normalize(x)');
@@ -464,7 +464,7 @@ test('VCC parity — normalization helpers are pure and idempotent on synthetic 
     { ...fcParams, numRuns: 100 },
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(fc.dictionary(fc.string({ maxLength: 12 }), fc.jsonValue()), (value) => {
       const once = sanitizeMediaValue(value);
       assert.deepEqual(sanitizeMediaValue(once), once, 'media normalization is idempotent');
@@ -475,7 +475,7 @@ test('VCC parity — normalization helpers are pure and idempotent on synthetic 
   const wordArb = fc
     .array(fc.constantFrom('alpha', 'beta', 'gamma'), { minLength: 1, maxLength: 2 })
     .map((parts) => parts.join('-'));
-  fc.assert(
+  await fc.assert(
     fc.property(wordArb, fc.array(fc.integer({ min: 1, max: 999 }), { maxLength: 6 }), (word, lineNos) => {
       const lines = lineNos.map((lineNo, index) => `${lineNo}→${word}${index}`);
       const stripped = stripLineNumberPrefixes(lines.join('\n'));

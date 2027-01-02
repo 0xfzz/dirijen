@@ -242,8 +242,8 @@ test('normalization — Pi projected events and wrapper clean text, results and 
   await session.close();
 });
 
-test('property: Pi normalization is idempotent on synthetic inputs', () => {
-  fc.assert(
+test('property: Pi normalization is idempotent on synthetic inputs', async () => {
+  await fc.assert(
     fc.property(fc.string({ maxLength: 120 }), (text) => {
       const once = normalizePiToolOutput(text);
       assert.equal(normalizePiToolOutput(once), once);

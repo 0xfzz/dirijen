@@ -683,7 +683,7 @@ test('client/plugins/*: actions, change-extractors, command-bus, composer, scope
   assert.match(wrapPluginLayer('@imports-not-at-import {}'), /@layer dirijen-plugins/);
   assert.match(wrapPluginLayer('@import "escaped\\"q.css";'), /escaped/);
 
-  fc.assert(
+  await fc.assert(
     fc.property(fc.string({ maxLength: 40 }), (body) => {
       const out = wrapPluginLayer(body);
       assert.equal(typeof out, 'string');

@@ -27,8 +27,8 @@ const suffixArb = fc
   .tuple(fc.boolean(), fc.array(wordArb, { minLength: 1, maxLength: 5 }))
   .map(([newParagraph, words]) => `${newParagraph ? '\n\n' : ' '}${words.join(' ')}`);
 
-test('property: incremental lex equals full lex for word-only extensions', () => {
-  fc.assert(
+test('property: incremental lex equals full lex for word-only extensions', async () => {
+  await fc.assert(
     fc.property(prevArb, suffixArb, (prev, suffix) => {
       const prevTokens: MarkdownTokens = lexMarkdown(prev);
       const text = prev + suffix;
@@ -58,8 +58,8 @@ const payloadArb = fc.constantFrom(
   '<iframe src="javascript:alert(1)"></iframe>',
 );
 
-test('property: raw HTML payloads lex to inert html tokens only', () => {
-  fc.assert(
+test('property: raw HTML payloads lex to inert html tokens only', async () => {
+  await fc.assert(
     fc.property(
       fc.string({ unit: 'binary' }),
       payloadArb,

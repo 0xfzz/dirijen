@@ -152,30 +152,29 @@ async function main() {
     let timer;
     let building = false;
     let rerun = false;
+    const rebuild = async () => {
+      timer = undefined;
+      if (building) {
+        rerun = true;
+        return;
+      }
+      building = true;
+      try {
+        await buildDevOnce();
+        process.stdout.write('  rebuilt the client\n');
+      } catch (error) {
+        process.stderr.write(`  rebuild failed: ${error instanceof Error ? error.message : String(error)}\n`);
+      } finally {
+        building = false;
+        if (rerun) {
+          rerun = false;
+          scheduleRebuild();
+        }
+      }
+    };
     const scheduleRebuild = () => {
       if (timer !== undefined) clearTimeout(timer);
-      timer = setTimeout(async () => {
-        timer = undefined;
-        if (building) {
-          rerun = true;
-          return;
-        }
-        building = true;
-        try {
-          await buildDevOnce();
-          process.stdout.write('  rebuilt the client\n');
-        } catch (error) {
-          process.stderr.write(
-            `  rebuild failed: ${error instanceof Error ? error.message : String(error)}\n`,
-          );
-        } finally {
-          building = false;
-          if (rerun) {
-            rerun = false;
-            scheduleRebuild();
-          }
-        }
-      }, 100);
+      timer = setTimeout(() => void rebuild(), 100);
     };
 
     const watchers = [

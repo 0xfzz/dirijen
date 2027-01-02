@@ -29,6 +29,8 @@
  *
  * @covers packages/adapter-pi/src/pi.ts
  */
+import { TLA } from 'tla';
+
 type Phase = 'idle' | 'opening' | 'sending' | 'closing' | 'done' | 'open_failed';
 type SignalPreset = 'none' | 'present';
 type SendOutcome = 'none' | 'completed' | 'threw';
@@ -163,21 +165,16 @@ export const doneIsClean = () => {
   return false;
 };
 
-/** @always */
-export const cleanupCountersNeverDecrease = (before: {
-  addCalls: 0 | 1;
-  removeCalls: 0 | 1;
-  interruptCalls: 0 | 1;
-  closeCalls: 0 | 1;
-}) =>
-  before.addCalls <= addCalls &&
-  before.removeCalls <= removeCalls &&
-  before.interruptCalls <= interruptCalls &&
-  before.closeCalls <= closeCalls;
+export const cleanupCountersNeverDecrease = TLA.always(
+  (before: { addCalls: 0 | 1; removeCalls: 0 | 1; interruptCalls: 0 | 1; closeCalls: 0 | 1 }) =>
+    before.addCalls <= addCalls &&
+    before.removeCalls <= removeCalls &&
+    before.interruptCalls <= interruptCalls &&
+    before.closeCalls <= closeCalls,
+);
 
-/** @always */
-export const terminalPhaseIsStable = (before: { phase: Phase }) => {
+export const terminalPhaseIsStable = TLA.always((before: { phase: Phase }) => {
   if (before.phase === 'done') return phase === 'done';
   if (before.phase === 'open_failed') return phase === 'open_failed';
   return true;
-};
+});

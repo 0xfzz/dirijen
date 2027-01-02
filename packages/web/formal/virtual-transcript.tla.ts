@@ -40,7 +40,9 @@
  * animation, focus/floor state transitions beyond pure contracts, React
  * commit scheduling.
  */
+
 import type { Message } from '@dirijen/web-sdk';
+import { TLA } from 'tla';
 import {
   captureScrollAnchor,
   focusSettleScrollTop,
@@ -610,62 +612,61 @@ export const adapterHeightStableAndGapIncluded = () => evaluateVirtualCase('adap
 
 export const windowComputerCacheParity = () => evaluateVirtualCase('window_computer_parity');
 
-/** @always */
-export const anchorPreservesReadingRow = (before: {
-  scrollTop: number;
-  prependCount: PrependCount;
-  stage: Stage;
-  anchorPrepend: AnchorPrepend;
-  anchorScroll: ScrollPreset;
-  anchorStage: Stage;
-  commitCount: 0 | 1 | 2;
-}) => {
-  if (lastCommitKind === 'none' || lastCommitKind === 'oscillate') return true;
-  if (before.anchorPrepend === 'none') return lastCommitKind === 'capture';
-  const capHeights = activeHeights(before.anchorPrepend, before.anchorStage);
-  const capOffset = offsetForIndex(capHeights, before.anchorPrepend);
-  const anchorViewOffset = capOffset - before.anchorScroll;
-  const curHeights = activeHeights(prependCount, stage);
-  const curOffset = offsetForIndex(curHeights, prependCount);
-  const viewOffsetNow = curOffset - scrollTop;
-  return Math.abs(viewOffsetNow - anchorViewOffset) <= 0.5;
-};
+export const anchorPreservesReadingRow = TLA.always(
+  (before: {
+    scrollTop: number;
+    prependCount: PrependCount;
+    stage: Stage;
+    anchorPrepend: AnchorPrepend;
+    anchorScroll: ScrollPreset;
+    anchorStage: Stage;
+    commitCount: 0 | 1 | 2;
+  }) => {
+    if (lastCommitKind === 'none' || lastCommitKind === 'oscillate') return true;
+    if (before.anchorPrepend === 'none') return lastCommitKind === 'capture';
+    const capHeights = activeHeights(before.anchorPrepend, before.anchorStage);
+    const capOffset = offsetForIndex(capHeights, before.anchorPrepend);
+    const anchorViewOffset = capOffset - before.anchorScroll;
+    const curHeights = activeHeights(prependCount, stage);
+    const curOffset = offsetForIndex(curHeights, prependCount);
+    const viewOffsetNow = curOffset - scrollTop;
+    return Math.abs(viewOffsetNow - anchorViewOffset) <= 0.5;
+  },
+);
 
-/** @always */
-export const anchorUsesModelWhenUnmounted = (before: {
-  scrollTop: number;
-  prependCount: PrependCount;
-  stage: Stage;
-  anchorPrepend: AnchorPrepend;
-  anchorScroll: ScrollPreset;
-  anchorStage: Stage;
-  commitCount: 0 | 1 | 2;
-}) => {
-  if (lastCommitKind !== 'row' && lastCommitKind !== 'model') return true;
-  if (before.anchorPrepend === 'none') return false;
-  const curHeights = activeHeights(prependCount, stage);
-  const win = computeWindow({
-    count: activeRows(prependCount).length,
-    heights: curHeights,
-    scrollTop: before.scrollTop,
-    viewportHeight: LOOP_VIEWPORT,
-    overscan: LOOP_OVERSCAN,
-  });
-  const rowMounted = prependCount >= win.startIndex && prependCount < win.endIndex;
-  return lastCommitKind === 'row' ? rowMounted : !rowMounted;
-};
+export const anchorUsesModelWhenUnmounted = TLA.always(
+  (before: {
+    scrollTop: number;
+    prependCount: PrependCount;
+    stage: Stage;
+    anchorPrepend: AnchorPrepend;
+    anchorScroll: ScrollPreset;
+    anchorStage: Stage;
+    commitCount: 0 | 1 | 2;
+  }) => {
+    if (lastCommitKind !== 'row' && lastCommitKind !== 'model') return true;
+    if (before.anchorPrepend === 'none') return false;
+    const curHeights = activeHeights(prependCount, stage);
+    const win = computeWindow({
+      count: activeRows(prependCount).length,
+      heights: curHeights,
+      scrollTop: before.scrollTop,
+      viewportHeight: LOOP_VIEWPORT,
+      overscan: LOOP_OVERSCAN,
+    });
+    const rowMounted = prependCount >= win.startIndex && prependCount < win.endIndex;
+    return lastCommitKind === 'row' ? rowMounted : !rowMounted;
+  },
+);
 
-/** @always */
-export const prependPreservesAnchor = (before: {
-  scrollTop: number;
-  prependCount: PrependCount;
-  anchorPrepend: AnchorPrepend;
-}) => {
-  if (lastCommitKind === 'none' || lastCommitKind === 'oscillate') return true;
-  if (before.prependCount < prependCount) {
-    return before.anchorPrepend === 'none' || lastCommitKind !== 'capture';
-  }
-  return true;
-};
+export const prependPreservesAnchor = TLA.always(
+  (before: { scrollTop: number; prependCount: PrependCount; anchorPrepend: AnchorPrepend }) => {
+    if (lastCommitKind === 'none' || lastCommitKind === 'oscillate') return true;
+    if (before.prependCount < prependCount) {
+      return before.anchorPrepend === 'none' || lastCommitKind !== 'capture';
+    }
+    return true;
+  },
+);
 
 export const noRenderLoop = () => lastCommitKind !== 'oscillate' && commitCount <= 2;

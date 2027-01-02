@@ -27,6 +27,8 @@
  *
  * @covers packages/adapter-opencode/src/opencode.ts
  */
+import { TLA } from 'tla';
+
 type Scenario =
   | 'stream_machine'
   | 'auth_empty'
@@ -88,14 +90,7 @@ type LineCase =
   | 'permission_request_raw';
 
 type EventType =
-  | 'none'
-  | 'raw'
-  | 'session.started'
-  | 'text.delta'
-  | 'tool.result'
-  | 'turn.completed'
-  | 'usage'
-  | 'error';
+  'none' | 'raw' | 'session.started' | 'text.delta' | 'tool.result' | 'turn.completed' | 'usage' | 'error';
 type ToolOutcome = 'none' | 'ok' | 'failed';
 type SessionOut = 'none' | 's1' | 's2' | 'unknown';
 type ContextValue = -1 | 0 | 1 | 2 | 3 | 4 | 5 | 6;
@@ -1044,9 +1039,10 @@ export const streamLineDetailsHold = () => {
 };
 
 /** Explicit transition invariant for the once-per-turn session announcement. */
-/** @always */
-export const announcedSessionNeverReverts = (before: { scenario: Scenario; streamAnnounced: boolean }) =>
-  before.scenario !== 'stream_machine' ||
-  scenario !== 'stream_machine' ||
-  !before.streamAnnounced ||
-  streamAnnounced;
+export const announcedSessionNeverReverts = TLA.always(
+  (before: { scenario: Scenario; streamAnnounced: boolean }) =>
+    before.scenario !== 'stream_machine' ||
+    scenario !== 'stream_machine' ||
+    !before.streamAnnounced ||
+    streamAnnounced,
+);

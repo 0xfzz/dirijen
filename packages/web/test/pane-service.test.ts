@@ -4,8 +4,7 @@ import type { Pane } from '@dirijen/web-sdk';
 import { createPaneRegistry, type PaneRegistry } from '../src/server/state/pane-service.ts';
 
 type PublishedEvent =
-  | { type: 'pane.created' | 'pane.updated'; paneId: string }
-  | { type: 'pane.deleted'; paneId: string };
+  { type: 'pane.created' | 'pane.updated'; paneId: string } | { type: 'pane.deleted'; paneId: string };
 
 function makeRegistry(initial: readonly Pane[]): {
   registry: PaneRegistry;

@@ -5,8 +5,7 @@ export type InputSchema = SdkServer.v.BaseSchema<unknown, unknown, SdkServer.v.B
 export type InputSafeParseResult<Schema extends InputSchema> = SdkServer.v.SafeParseResult<Schema>;
 
 export type InputParseResult<Event> =
-  | { readonly ok: true; readonly event: Event }
-  | { readonly ok: false; readonly error: string };
+  { readonly ok: true; readonly event: Event } | { readonly ok: false; readonly error: string };
 
 /**
  * One declarative input variant: schema/parse describe the wire contract,

@@ -37,11 +37,13 @@
  * (a truncated retained tail still projects messages — the working-session
  * state that used to suppress native backfill), `truncationSignalEndToEnd`
  * (route header and SDK flag mirror the core flag), `retentionWindowIsNewest`,
- * and `@always queryActionsDoNotMutateRetention`.
+ * and `TLA.always queryActionsDoNotMutateRetention`.
  * Exclusions: real SQLite replay, projection-cache LRU, HTTP middleware/hooks,
  * lifecycle.require errors, subscriber delivery/`stream.lagged`, React state.
  */
+
 import type { Message, StreamItem } from '@dirijen/protocol';
+import { TLA } from 'tla';
 import { project } from '../src/transcript.ts';
 
 type SessionId = 's1' | 's2';
@@ -366,8 +368,9 @@ export const retentionWindowIsNewest = () => {
   return retained.length === 2 && retained[0]?.seq === 2 && retained[1]?.seq === 3;
 };
 
-/** @always */
-export const queryActionsDoNotMutateRetention = (before: { retained: RetainedItem[]; seq: SeqCounter }) => {
-  if (lastAction !== 'snapshot' && lastAction !== 'encode' && lastAction !== 'decode') return true;
-  return seq === before.seq && sameItems(retained, before.retained);
-};
+export const queryActionsDoNotMutateRetention = TLA.always(
+  (before: { retained: RetainedItem[]; seq: SeqCounter }) => {
+    if (lastAction !== 'snapshot' && lastAction !== 'encode' && lastAction !== 'decode') return true;
+    return seq === before.seq && sameItems(retained, before.retained);
+  },
+);

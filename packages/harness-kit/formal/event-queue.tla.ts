@@ -11,6 +11,8 @@
  * No constraints or symmetry reductions.
  * Exclusions: AbortSignal/Deferred wake mechanics, `next()` promise rejection payload.
  */
+import { TLA } from 'tla';
+
 type Item = 'a' | 'b';
 
 let items: Item[] = [];
@@ -43,6 +45,6 @@ export const fail = () => {
 
 export const queueBounded = () => items.length >= 0 && items.length <= 2;
 
-/** @always */
-export const terminalFlagsNeverClear = (before: { closed: boolean; failed: boolean }) =>
-  (!before.closed || closed) && (!before.failed || failed);
+export const terminalFlagsNeverClear = TLA.always(
+  (before: { closed: boolean; failed: boolean }) => (!before.closed || closed) && (!before.failed || failed),
+);

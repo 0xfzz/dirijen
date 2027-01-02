@@ -201,8 +201,7 @@ export const ANCHOR_SETTLE_EPSILON_PX = 0.5;
  * edge so the tail of the newly loaded page is immediately visible above it.
  */
 export type PrependRevealRequest =
-  | { readonly kind: 'older'; readonly rowId: string }
-  | { readonly kind: 'earlier'; readonly rowId: string };
+  { readonly kind: 'older'; readonly rowId: string } | { readonly kind: 'earlier'; readonly rowId: string };
 
 export const REVEAL_VIEWPORT_FRACTION = 0.35;
 export const REVEAL_MIN_TOP_PX = 24;

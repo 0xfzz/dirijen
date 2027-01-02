@@ -11,6 +11,7 @@
  * Exclusions: zero/NaN capacities beyond constructor clamping, iterator
  * internals.
  */
+import { TLA } from 'tla';
 import { RingBuffer } from '../src/ring-buffer.ts';
 
 type Value = 1 | 2 | 3;
@@ -86,24 +87,24 @@ export const endsAgreeWithSnapshot = () => {
   return buffer.at(0) === snapshot[0] && buffer.at(-1) === snapshot[snapshot.length - 1];
 };
 
-/** @always */
-export const pushMatchesRingRules = (before: { snapshot: Value[]; size: number; ops: 0 | 1 | 2 | 3 | 4 }) => {
-  if (lastAction !== 'push' || lastValue === 'none' || lastValue === 0) return true;
-  const expected =
-    before.snapshot.length >= CAPACITY
-      ? [before.snapshot[1] as Value, lastValue]
-      : [...before.snapshot, lastValue];
-  const expectedEvicted = before.snapshot.length >= CAPACITY ? before.snapshot[0] : 0;
-  return (
-    sameValues(snapshot, expected) &&
-    size === expected.length &&
-    lastEvicted === expectedEvicted &&
-    ops === before.ops + 1
-  );
-};
+export const pushMatchesRingRules = TLA.always(
+  (before: { snapshot: Value[]; size: number; ops: 0 | 1 | 2 | 3 | 4 }) => {
+    if (lastAction !== 'push' || lastValue === 'none' || lastValue === 0) return true;
+    const expected =
+      before.snapshot.length >= CAPACITY
+        ? [before.snapshot[1] as Value, lastValue]
+        : [...before.snapshot, lastValue];
+    const expectedEvicted = before.snapshot.length >= CAPACITY ? before.snapshot[0] : 0;
+    return (
+      sameValues(snapshot, expected) &&
+      size === expected.length &&
+      lastEvicted === expectedEvicted &&
+      ops === before.ops + 1
+    );
+  },
+);
 
-/** @always */
-export const shiftRemovesOldest = (before: { snapshot: Value[]; ops: 0 | 1 | 2 | 3 | 4 }) => {
+export const shiftRemovesOldest = TLA.always((before: { snapshot: Value[]; ops: 0 | 1 | 2 | 3 | 4 }) => {
   if (lastAction !== 'shift') return true;
   const first = before.snapshot[0];
   const expected = before.snapshot.slice(1);
@@ -114,8 +115,9 @@ export const shiftRemovesOldest = (before: { snapshot: Value[]; ops: 0 | 1 | 2 |
     lastShifted === expectedShifted &&
     ops === before.ops + 1
   );
-};
+});
 
-/** @always */
-export const clearEmptiesBuffer = (before: { ops: 0 | 1 | 2 | 3 | 4 }) =>
-  lastAction !== 'clear' || (snapshot.length === 0 && size === 0 && ops === before.ops + 1);
+export const clearEmptiesBuffer = TLA.always(
+  (before: { ops: 0 | 1 | 2 | 3 | 4 }) =>
+    lastAction !== 'clear' || (snapshot.length === 0 && size === 0 && ops === before.ops + 1),
+);

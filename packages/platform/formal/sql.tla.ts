@@ -16,13 +16,7 @@ import type { SqlDatabase, SqlRunResult } from '../src/sql.ts';
 import { ensureColumn, tableColumns } from '../src/sql-migrate.ts';
 
 type TableChoice =
-  | 'items'
-  | '__proto__'
-  | 'Items_2'
-  | ''
-  | '1items'
-  | 'items-list'
-  | 'items; DROP TABLE items';
+  'items' | '__proto__' | 'Items_2' | '' | '1items' | 'items-list' | 'items; DROP TABLE items';
 
 type ColumnChoice = 'name' | 'a_b' | '_x' | '' | '1col' | 'column-name' | 'x; SELECT 1';
 

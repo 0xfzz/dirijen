@@ -1042,7 +1042,7 @@ test('session surface: mcp spec env/capability gating, recall-only, command reso
   }
 });
 
-test('mcp bridge property: actor override keys reject at any depth and wait timeouts stay bounded', () => {
+test('mcp bridge property: actor override keys reject at any depth and wait timeouts stay bounded', async () => {
   const forbiddenKey = fc.constantFrom(
     'actor',
     'actorId',
@@ -1062,7 +1062,7 @@ test('mcp bridge property: actor override keys reject at any depth and wait time
     fc.array(fc.string({ maxLength: 10 }), { maxLength: 2 }),
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(fc.array(fc.tuple(safeKey, safeValue), { maxLength: 4 }), forbiddenKey, (entries, key) => {
       const clean: Record<string, unknown> = Object.fromEntries(entries);
       const nested = { wrapper: { [key]: 'synthetic' } };
@@ -1087,7 +1087,7 @@ test('mcp bridge property: actor override keys reject at any depth and wait time
     fcParams,
   );
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.constantFrom('wait', 'messages.wait', 'ping'),
       fc.constantFrom<number | undefined>(undefined, -5, -0.1, 0, 1, 25, 100_000),
@@ -1123,12 +1123,12 @@ test('mcp bridge property: actor override keys reject at any depth and wait time
   );
 });
 
-test('mcp bridge property: bearer header parser accepts only one exact Bearer token', () => {
+test('mcp bridge property: bearer header parser accepts only one exact Bearer token', async () => {
   const safeToken = fc
     .string({ minLength: 1, maxLength: 32 })
     .filter((value) => /^[A-Za-z0-9._~+/=-]+$/.test(value));
   const otherScheme = fc.constantFrom('Basic', 'Token', 'Digest', 'BearerX');
-  fc.assert(
+  await fc.assert(
     fc.property(safeToken, otherScheme, (token, scheme) => {
       assert.equal(parseBearerToken(`Bearer ${token}`), token);
       assert.equal(parseBearerToken(`Bearer\t${token}`), token);

@@ -83,5 +83,4 @@ export interface PullRequestSummary {
 }
 
 export type ChecksOutcome =
-  | { readonly state: 'ok'; readonly pullRequest: PullRequestSummary | null }
-  | Unavailable;
+  { readonly state: 'ok'; readonly pullRequest: PullRequestSummary | null } | Unavailable;

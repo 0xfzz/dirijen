@@ -7,12 +7,7 @@
  */
 
 export type McpServerConnectionState =
-  | 'connected'
-  | 'connecting'
-  | 'failed'
-  | 'needs_auth'
-  | 'disabled'
-  | 'configured';
+  'connected' | 'connecting' | 'failed' | 'needs_auth' | 'disabled' | 'configured';
 
 export type McpServerSource = 'runtime' | 'config' | 'session';
 

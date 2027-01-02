@@ -81,9 +81,9 @@ test('object-valued fields are not defensively coerced into labels or selected i
   assert.equal(coercions, 0);
 });
 
-test('property: generated primitive options retain their own stable ids and labels', () => {
+test('property: generated primitive options retain their own stable ids and labels', async () => {
   const primitives = fc.constantFrom('SQLite', 'Postgres', '', 0, -7, 4.5, true, false, null, undefined);
-  fc.assert(
+  await fc.assert(
     fc.property(fc.array(primitives, { maxLength: 12 }), (rawOptions) => {
       const draft = questionFromUpdate(update(rawOptions));
       const expected = rawOptions.flatMap((option, index) => {

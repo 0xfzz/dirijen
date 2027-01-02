@@ -3,7 +3,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   attentionExpiry,
   attentionTimeout,
@@ -17,8 +17,8 @@ const timeout = fc.option(fc.oneof(fc.double(), fc.integer(), fc.constantFrom(0,
   nil: undefined,
 });
 
-test('a resolved timeout is absent or a timer-safe positive integer, and stable', () => {
-  fc.assert(
+test('a resolved timeout is absent or a timer-safe positive integer, and stable', async () => {
+  await fc.assert(
     fc.property(timeout, (raw) => {
       const resolved = attentionTimeout(raw);
       if (resolved === undefined) return;
@@ -29,8 +29,8 @@ test('a resolved timeout is absent or a timer-safe positive integer, and stable'
   );
 });
 
-test('a non-interactive ask is never waited on without a deadline', () => {
-  fc.assert(
+test('a non-interactive ask is never waited on without a deadline', async () => {
+  await fc.assert(
     fc.property(fc.boolean(), timeout, (interactive, raw) => {
       const plan = planAttentionWait(interactive, raw);
       if (plan.kind === 'immediate') assert.ok(!interactive && attentionTimeout(raw) === undefined);
@@ -40,8 +40,8 @@ test('a non-interactive ask is never waited on without a deadline', () => {
   );
 });
 
-test('the stamped expiry is never later than the harness deadline, and turn-ending adds none', () => {
-  fc.assert(
+test('the stamped expiry is never later than the harness deadline, and turn-ending adds none', async () => {
+  await fc.assert(
     fc.property(
       fc.nat(),
       fc.constantFrom('blocking' as const, 'turn-ending' as const, undefined),

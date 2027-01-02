@@ -609,7 +609,7 @@ test('server/routes/*: adapters, attention, auth, events, plugins, policy, files
       }),
     );
 
-    dispose();
+    await dispose();
     await pMgrNoUser.manager.shutdown();
     await cs.close();
     await db.close();

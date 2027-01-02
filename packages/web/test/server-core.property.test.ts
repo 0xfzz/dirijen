@@ -96,7 +96,7 @@ test('server/caches, router, policy-file, and transcript-markdown property & edg
     assert.equal((await readPolicyRulesFile(rulesJson)).length, 1);
 
     // transcript-markdown: exercise all block formatters + property checks
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.string({ minLength: 1, maxLength: 30 }),
         fc.string({ maxLength: 30 }),
@@ -390,7 +390,7 @@ test('server/auth, http-helpers, and wire error serialization cover all edge bra
     assert.equal((await rNf.json()).error.hint, 'try again');
     const rBadSpa = await wireFetch(new Request('http://example.com/%E0%A4%A'));
     assert.equal(rBadSpa.status, 404);
-    dispose();
+    await dispose();
     await clientState.close();
     await db.close();
   } finally {

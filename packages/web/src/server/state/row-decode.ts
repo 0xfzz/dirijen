@@ -7,8 +7,7 @@
 import * as v from 'valibot';
 
 export type DecodeResult<T> =
-  | { readonly ok: true; readonly value: T }
-  | { readonly ok: false; readonly error: string };
+  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: string };
 
 export type RowSchema<T = unknown> = v.BaseSchema<unknown, T, v.BaseIssue<unknown>>;
 

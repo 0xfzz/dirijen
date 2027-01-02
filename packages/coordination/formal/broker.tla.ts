@@ -45,17 +45,13 @@
  * seeds the built-in table plus the custom namespace; `COORD_METHODS` remains
  * the legacy built-in snapshot checked not to contain the custom method).
  */
+import { TLA } from 'tla';
 import { COORD_METHODS, dispatchCoordRequest, MethodRegistry } from '../src/broker/dispatch.ts';
 import { CoordError, type LeaseClaims } from '../src/types.ts';
 
 type Method = 'ping' | 'events.read' | 'runs.create' | 'acme.echo' | 'unknown';
 type DispatchOutcome =
-  | 'none'
-  | 'ok'
-  | 'unauthorised_auth'
-  | 'invalid_state_method'
-  | 'unauthorised_scope'
-  | 'unexpected_error';
+  'none' | 'ok' | 'unauthorised_auth' | 'invalid_state_method' | 'unauthorised_scope' | 'unexpected_error';
 type ChunkKind = 'no_newline' | 'line_empty' | 'line_valid' | 'line_invalid';
 type CloseReason = 'alive' | 'cap_exceeded' | 'disconnect';
 type SocketEvent =
@@ -315,44 +311,45 @@ export const inFlightAndPendingBounded = () =>
   partialBytes >= 0 &&
   partialBytes <= MAX_FRAME_UNITS;
 
-/** @always */
-export const frameAcceptedRespectsCapAndQueue = (before: { inFlight: number; pendingFrames: number }) =>
-  lastEvent !== 'frame_accepted' ||
-  (inFlight <= MAX_IN_FLIGHT &&
-    pendingFrames <= MAX_PENDING &&
-    (before.inFlight < MAX_IN_FLIGHT
-      ? inFlight === before.inFlight + 1 && pendingFrames === before.pendingFrames
-      : before.pendingFrames < MAX_PENDING &&
-        pendingFrames === before.pendingFrames + 1 &&
-        inFlight === before.inFlight));
+export const frameAcceptedRespectsCapAndQueue = TLA.always(
+  (before: { inFlight: number; pendingFrames: number }) =>
+    lastEvent !== 'frame_accepted' ||
+    (inFlight <= MAX_IN_FLIGHT &&
+      pendingFrames <= MAX_PENDING &&
+      (before.inFlight < MAX_IN_FLIGHT
+        ? inFlight === before.inFlight + 1 && pendingFrames === before.pendingFrames
+        : before.pendingFrames < MAX_PENDING &&
+          pendingFrames === before.pendingFrames + 1 &&
+          inFlight === before.inFlight)),
+);
 
-/** @always */
-export const frameCompletedDrainsQueue = (before: { inFlight: number; pendingFrames: number }) =>
-  lastEvent !== 'frame_completed' ||
-  (before.inFlight > 0 &&
-    (before.pendingFrames > 0
-      ? inFlight === before.inFlight && pendingFrames === before.pendingFrames - 1
-      : inFlight === before.inFlight - 1 && pendingFrames === before.pendingFrames));
+export const frameCompletedDrainsQueue = TLA.always(
+  (before: { inFlight: number; pendingFrames: number }) =>
+    lastEvent !== 'frame_completed' ||
+    (before.inFlight > 0 &&
+      (before.pendingFrames > 0
+        ? inFlight === before.inFlight && pendingFrames === before.pendingFrames - 1
+        : inFlight === before.inFlight - 1 && pendingFrames === before.pendingFrames)),
+);
 
 export const capExceededClosesSocket = () => lastEvent !== 'cap_exceeded' || closeReason === 'cap_exceeded';
 
 export const invalidJsonKeepsSocketAlive = () => lastEvent !== 'invalid_json' || closeReason === 'alive';
 
-/** @always */
-export const emptyLineLeavesQueueUnchanged = (before: { inFlight: number; pendingFrames: number }) =>
-  lastEvent !== 'empty_ignored' ||
-  (inFlight === before.inFlight && pendingFrames === before.pendingFrames && closeReason === 'alive');
+export const emptyLineLeavesQueueUnchanged = TLA.always(
+  (before: { inFlight: number; pendingFrames: number }) =>
+    lastEvent !== 'empty_ignored' ||
+    (inFlight === before.inFlight && pendingFrames === before.pendingFrames && closeReason === 'alive'),
+);
 
-/** @always */
-export const destroyedSocketAcceptsNoNewFrames = (before: {
-  partialBytes: number;
-  closeReason: CloseReason;
-}) =>
-  before.closeReason === 'alive' ||
-  (lastEvent !== 'frame_accepted' &&
-    lastEvent !== 'cap_exceeded' &&
-    partialBytes === before.partialBytes &&
-    closeReason === before.closeReason);
+export const destroyedSocketAcceptsNoNewFrames = TLA.always(
+  (before: { partialBytes: number; closeReason: CloseReason }) =>
+    before.closeReason === 'alive' ||
+    (lastEvent !== 'frame_accepted' &&
+      lastEvent !== 'cap_exceeded' &&
+      partialBytes === before.partialBytes &&
+      closeReason === before.closeReason),
+);
 
 export const disconnectClearsPending = () =>
   lastEvent !== 'disconnect' || (pendingFrames === 0 && closeReason !== 'alive');

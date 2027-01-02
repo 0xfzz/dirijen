@@ -18,6 +18,8 @@
  * quiet-tail step), actual millisecond constants, `taskLiveness` PID polling,
  * RPC pending rejection, transcript rendering.
  */
+import { TLA } from 'tla';
+
 type Lifetime = 'none' | 'open' | 'ok' | 'cancelled';
 type Reply = 'pending' | 'ok' | 'error';
 type TurnState = 'running' | 'completed' | 'failed' | 'aborted';
@@ -155,22 +157,21 @@ export const noticeNeverWhileRunning = () => turnState !== 'running' || !noticeE
 
 export const holdClockBounded = () => held >= 0 && held <= BACKGROUND_TASK_HOLD_UNITS;
 
-/** @always */
-export const promptReplySettlesOnce = (before: { reply: Reply }) =>
-  before.reply === 'pending' || reply === before.reply;
+export const promptReplySettlesOnce = TLA.always(
+  (before: { reply: Reply }) => before.reply === 'pending' || reply === before.reply,
+);
 
-/** @always */
-export const holdClockNeverDecreases = (before: { held: number }) => held >= before.held;
+export const holdClockNeverDecreases = TLA.always((before: { held: number }) => held >= before.held);
 
-/** @always */
-export const terminalTurnNeverReopens = (before: { turnState: TurnState; stopReason: StopReason }) =>
-  before.turnState === 'running' || (turnState === before.turnState && stopReason === before.stopReason);
+export const terminalTurnNeverReopens = TLA.always(
+  (before: { turnState: TurnState; stopReason: StopReason }) =>
+    before.turnState === 'running' || (turnState === before.turnState && stopReason === before.stopReason),
+);
 
-/** @always */
-export const closedLifetimeNeverReopens = (before: { subagent: Lifetime; task: Lifetime }) => {
+export const closedLifetimeNeverReopens = TLA.always((before: { subagent: Lifetime; task: Lifetime }) => {
   const subDone = before.subagent === 'ok' || before.subagent === 'cancelled';
   const taskDone = before.task === 'ok' || before.task === 'cancelled';
   if (subDone && subagent !== before.subagent) return false;
   if (taskDone && task !== before.task) return false;
   return true;
-};
+});

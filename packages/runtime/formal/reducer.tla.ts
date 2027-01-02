@@ -17,7 +17,9 @@
  * Exclusions: `session.started` model/mode learning beyond native/fork, MCP
  * status merge, commands/config replacement arrays, bus subscriber effects.
  */
+
 import type { Session } from '@dirijen/protocol';
+import { TLA } from 'tla';
 import { createEventReducer } from '../src/sessions/session/reducer.ts';
 
 type SState = 'idle' | 'working' | 'blocked';
@@ -285,91 +287,81 @@ export const recordSessionStarted = () => {
 
 export const opsBounded = () => ops <= 2;
 
-/** @always */
-export const permissionBlocksWorking = (before: { sessionState: SState; pending: 0 | 1 }) => {
+export const permissionBlocksWorking = TLA.always((before: { sessionState: SState; pending: 0 | 1 }) => {
   if (lastAction !== 'permission') return true;
   if (pending !== 1) return false;
   if (before.pending === 1) return sessionState === before.sessionState;
   return sessionState === (before.sessionState === 'working' ? 'blocked' : before.sessionState);
-};
+});
 
-/** @always */
-export const usagePartialNeverErases = (before: { usageContext: UsageContext; usageWindow: UsageWindow }) => {
-  if (lastAction !== 'usage') return true;
-  const expectedContext = lastUsageCtx === 0 ? before.usageContext : lastUsageCtx;
-  const expectedWindow = lastUsageWin === 0 ? before.usageWindow : lastUsageWin;
-  return usageContext === expectedContext && usageWindow === expectedWindow;
-};
+export const usagePartialNeverErases = TLA.always(
+  (before: { usageContext: UsageContext; usageWindow: UsageWindow }) => {
+    if (lastAction !== 'usage') return true;
+    const expectedContext = lastUsageCtx === 0 ? before.usageContext : lastUsageCtx;
+    const expectedWindow = lastUsageWin === 0 ? before.usageWindow : lastUsageWin;
+    return usageContext === expectedContext && usageWindow === expectedWindow;
+  },
+);
 
-/** @always */
-export const quotaMergesPerWindow = (before: {
-  qAStatus: QuotaStatus;
-  qAUsed: QuotaUsed;
-  qBStatus: QuotaStatus;
-  qBUsed: QuotaUsed;
-}) => {
-  if (lastAction !== 'quota' || lastQuotaWindow === 'none') return true;
-  const baseStatus = lastQuotaWindow === 'A' ? before.qAStatus : before.qBStatus;
-  const baseUsed = lastQuotaWindow === 'A' ? before.qAUsed : before.qBUsed;
-  const expectedStatus =
-    lastQuotaStatus === 'warning' ? 'warning' : baseStatus === 'none' ? 'allowed' : baseStatus;
-  const expectedUsed = lastQuotaUsed === 0 ? baseUsed : lastQuotaUsed;
-  if (lastQuotaWindow === 'A') {
+export const quotaMergesPerWindow = TLA.always(
+  (before: { qAStatus: QuotaStatus; qAUsed: QuotaUsed; qBStatus: QuotaStatus; qBUsed: QuotaUsed }) => {
+    if (lastAction !== 'quota' || lastQuotaWindow === 'none') return true;
+    const baseStatus = lastQuotaWindow === 'A' ? before.qAStatus : before.qBStatus;
+    const baseUsed = lastQuotaWindow === 'A' ? before.qAUsed : before.qBUsed;
+    const expectedStatus =
+      lastQuotaStatus === 'warning' ? 'warning' : baseStatus === 'none' ? 'allowed' : baseStatus;
+    const expectedUsed = lastQuotaUsed === 0 ? baseUsed : lastQuotaUsed;
+    if (lastQuotaWindow === 'A') {
+      return (
+        qAStatus === expectedStatus &&
+        qAUsed === expectedUsed &&
+        qBStatus === before.qBStatus &&
+        qBUsed === before.qBUsed
+      );
+    }
     return (
-      qAStatus === expectedStatus &&
-      qAUsed === expectedUsed &&
-      qBStatus === before.qBStatus &&
-      qBUsed === before.qBUsed
+      qBStatus === expectedStatus &&
+      qBUsed === expectedUsed &&
+      qAStatus === before.qAStatus &&
+      qAUsed === before.qAUsed
     );
-  }
-  return (
-    qBStatus === expectedStatus &&
-    qBUsed === expectedUsed &&
-    qAStatus === before.qAStatus &&
-    qAUsed === before.qAUsed
-  );
-};
+  },
+);
 
-/** @always */
-export const turnCompletionRespectsCancellation = (before: {
-  usageContext: UsageContext;
-  usageWindow: UsageWindow;
-}) => {
-  if (lastAction !== 'turn_completed') return true;
-  if (lastTurnReason === 'cancelled') {
-    return usageContext === before.usageContext && usageWindow === before.usageWindow;
-  }
-  const expectedContext = lastUsageCtx === 0 ? before.usageContext : lastUsageCtx;
-  return usageContext === expectedContext && usageWindow === before.usageWindow;
-};
+export const turnCompletionRespectsCancellation = TLA.always(
+  (before: { usageContext: UsageContext; usageWindow: UsageWindow }) => {
+    if (lastAction !== 'turn_completed') return true;
+    if (lastTurnReason === 'cancelled') {
+      return usageContext === before.usageContext && usageWindow === before.usageWindow;
+    }
+    const expectedContext = lastUsageCtx === 0 ? before.usageContext : lastUsageCtx;
+    return usageContext === expectedContext && usageWindow === before.usageWindow;
+  },
+);
 
-/** @always */
-export const compactionMovesOrClearsContext = (before: {
-  usageContext: UsageContext;
-  usageWindow: UsageWindow;
-}) => {
-  if (lastAction !== 'compaction') return true;
-  if (lastCompactionAfter !== 0) {
-    return usageContext === lastCompactionAfter && usageWindow === before.usageWindow;
-  }
-  return usageContext === 0 && usageWindow === before.usageWindow;
-};
+export const compactionMovesOrClearsContext = TLA.always(
+  (before: { usageContext: UsageContext; usageWindow: UsageWindow }) => {
+    if (lastAction !== 'compaction') return true;
+    if (lastCompactionAfter !== 0) {
+      return usageContext === lastCompactionAfter && usageWindow === before.usageWindow;
+    }
+    return usageContext === 0 && usageWindow === before.usageWindow;
+  },
+);
 
 export const errorIsRecorded = () => lastAction !== 'error' || error === 'boom';
 
-/** @always */
-export const infoOnlyFillsEmptyTitle = (before: { title: 'none' | 'A' | 'B' }) => {
+export const infoOnlyFillsEmptyTitle = TLA.always((before: { title: 'none' | 'A' | 'B' }) => {
   if (lastAction !== 'info' || lastInfoTitle === 'none') return true;
   return title === (before.title === 'none' ? lastInfoTitle : before.title);
-};
+});
 
 export const sessionStartClearsFork = () => lastAction !== 'session_started' || (!forkFrom && nativeId);
 
-/** @always */
-export const metadataTouchesLifecycle = (before: { title: 'none' | 'A' | 'B' }) => {
+export const metadataTouchesLifecycle = TLA.always((before: { title: 'none' | 'A' | 'B' }) => {
   if (lastAction === 'turn_completed' || lastAction === 'compaction' || lastAction === 'session_started') {
     return lastTouched;
   }
   if (lastAction === 'info') return lastTouched === (before.title === 'none');
   return true;
-};
+});

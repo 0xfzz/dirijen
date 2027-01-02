@@ -347,13 +347,13 @@ test('the plugin offers routes only: no agent tool or hook can open a pull reque
   assert.deepEqual(manifest.capabilities, ['ui:slots', 'wire:routes', 'host:process']);
 });
 
-test('ref names accepted here are never options and git agrees they are valid', () => {
+test('ref names accepted here are never options and git agrees they are valid', async () => {
   const part = fc.oneof(
     fc.constantFrom('-', '.', '/', '..', '@{', '.lock', ' ', '~', '^', ':', '?', '*', '[', '\\', '\n', '@'),
     fc.string({ minLength: 1, maxLength: 4 }),
   );
   const name = fc.array(part, { minLength: 1, maxLength: 5 }).map((parts) => parts.join(''));
-  fc.assert(
+  await fc.assert(
     fc.property(name, (value) => {
       if (!isSafeRef(value)) return;
       assert.ok(!value.startsWith('-'));
@@ -369,8 +369,8 @@ test('ref names accepted here are never options and git agrees they are valid', 
   }
 });
 
-test('remote URLs never yield a part that reads as an option, and credentials are redacted', () => {
-  fc.assert(
+test('remote URLs never yield a part that reads as an option, and credentials are redacted', async () => {
+  await fc.assert(
     fc.property(fc.oneof(fc.string(), fc.webUrl()), (url) => {
       const ref = parseRemoteUrl(url);
       if (ref !== undefined) assert.ok(repositoryId(ref).split('/').every((part) => !part.startsWith('-')));

@@ -34,6 +34,7 @@
  * `adapterId`/`turnId` filter fields, `close()` wake behavior, real
  * async backpressure, `stream.lagged` items published as data.
  */
+import { TLA } from 'tla';
 
 type Seq = 1 | 2 | 3;
 type SeqCounter = 0 | 1 | 2 | 3;
@@ -363,25 +364,22 @@ export const seededRetentionIsNewest = () => {
   );
 };
 
-/** @always */
-export const noticeDeliveredBeforeSurvivor = (before: {
-  subState: 'inactive' | 'active';
-  subQueue: Item | 'none';
-  subDroppedCount: 0 | 1 | 2;
-}) => {
-  if (lastAction !== 'consume') return true;
-  if (before.subState !== 'active' || before.subQueue === 'none') return true;
-  const head = before.subQueue;
-  if (before.subDroppedCount > 0) {
-    return (
-      lastNotice !== 'none' &&
-      lastNotice.delivered === head.seq &&
-      subLastDelivered === head.seq &&
-      noticeCount <= 2
-    );
-  }
-  return lastNotice === 'none' && subLastDelivered === head.seq;
-};
+export const noticeDeliveredBeforeSurvivor = TLA.always(
+  (before: { subState: 'inactive' | 'active'; subQueue: Item | 'none'; subDroppedCount: 0 | 1 | 2 }) => {
+    if (lastAction !== 'consume') return true;
+    if (before.subState !== 'active' || before.subQueue === 'none') return true;
+    const head = before.subQueue;
+    if (before.subDroppedCount > 0) {
+      return (
+        lastNotice !== 'none' &&
+        lastNotice.delivered === head.seq &&
+        subLastDelivered === head.seq &&
+        noticeCount <= 2
+      );
+    }
+    return lastNotice === 'none' && subLastDelivered === head.seq;
+  },
+);
 
 export const queuedAndDroppedAreNewerThanDelivered = () => {
   const queueOk = subState !== 'active' || subQueue === 'none' || subQueue.seq > subLastDelivered;
@@ -406,42 +404,41 @@ export const subscriberClosedClearsQueue = () =>
   subState === 'active' ||
   (subQueue === 'none' && subDroppedCount === 0 && subDroppedFrom === 0 && subFilter === 'none');
 
-/** @always */
-export const consumeHonorsGapNotice = (before: {
-  subState: 'inactive' | 'active';
-  subQueue: Item | 'none';
-  subDroppedFrom: SeqCounter;
-  subDroppedCount: 0 | 1 | 2;
-  noticeCount: 0 | 1 | 2;
-}) => {
-  if (lastAction !== 'consume') return true;
-  if (before.subState !== 'active' || before.subQueue === 'none') return true;
-  const head = before.subQueue;
-  if (before.subDroppedCount > 0) {
-    if (lastNotice === 'none') return false;
-    if (lastNotice.from !== before.subDroppedFrom) return false;
-    if (lastNotice.missed !== before.subDroppedCount) return false;
-    if (lastNotice.to !== before.subDroppedFrom + before.subDroppedCount) return false;
-    if (lastNotice.delivered !== head.seq) return false;
-    return (
-      subDroppedCount === 0 &&
-      subDroppedFrom === 0 &&
-      subLastDelivered === head.seq &&
-      noticeCount === before.noticeCount + 1
-    );
-  }
-  return lastNotice === 'none' && subLastDelivered === head.seq && noticeCount === before.noticeCount;
-};
+export const consumeHonorsGapNotice = TLA.always(
+  (before: {
+    subState: 'inactive' | 'active';
+    subQueue: Item | 'none';
+    subDroppedFrom: SeqCounter;
+    subDroppedCount: 0 | 1 | 2;
+    noticeCount: 0 | 1 | 2;
+  }) => {
+    if (lastAction !== 'consume') return true;
+    if (before.subState !== 'active' || before.subQueue === 'none') return true;
+    const head = before.subQueue;
+    if (before.subDroppedCount > 0) {
+      if (lastNotice === 'none') return false;
+      if (lastNotice.from !== before.subDroppedFrom) return false;
+      if (lastNotice.missed !== before.subDroppedCount) return false;
+      if (lastNotice.to !== before.subDroppedFrom + before.subDroppedCount) return false;
+      if (lastNotice.delivered !== head.seq) return false;
+      return (
+        subDroppedCount === 0 &&
+        subDroppedFrom === 0 &&
+        subLastDelivered === head.seq &&
+        noticeCount === before.noticeCount + 1
+      );
+    }
+    return lastNotice === 'none' && subLastDelivered === head.seq && noticeCount === before.noticeCount;
+  },
+);
 
-/** @always */
-export const publishIncrementsSeqByOne = (before: { seq: SeqCounter }) => {
+export const publishIncrementsSeqByOne = TLA.always((before: { seq: SeqCounter }) => {
   if (lastAction !== 'publish') return true;
   return seq === before.seq + 1;
-};
+});
 
-/** @always */
-export const closeClearsSubscriberState = (before: { subState: 'inactive' | 'active' }) => {
+export const closeClearsSubscriberState = TLA.always((before: { subState: 'inactive' | 'active' }) => {
   if (lastAction !== 'close_sub') return true;
   if (before.subState !== 'active') return true;
   return subState === 'inactive' && subQueue === 'none' && subDroppedCount === 0 && subLastDelivered === 0;
-};
+});

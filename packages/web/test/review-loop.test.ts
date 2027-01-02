@@ -61,8 +61,8 @@ const distinctLines = fc.uniqueArray(
   { minLength: 3, maxLength: 12 },
 );
 
-test('a comment follows its lines when other lines are inserted above', () => {
-  fc.assert(
+test('a comment follows its lines when other lines are inserted above', async () => {
+  await fc.assert(
     fc.property(distinctLines, fc.nat(), fc.integer({ min: 1, max: 5 }), (lines, pick, inserted) => {
       const at = pick % lines.length;
       const comment = draftOn(lines, at, at);
@@ -82,8 +82,8 @@ test('a comment follows its lines when other lines are inserted above', () => {
   );
 });
 
-test('a comment whose lines changed or vanished is stale, never re-pointed', () => {
-  fc.assert(
+test('a comment whose lines changed or vanished is stale, never re-pointed', async () => {
+  await fc.assert(
     fc.property(distinctLines, fc.nat(), (lines, pick) => {
       const at = pick % lines.length;
       const comment = draftOn(lines, at, at);
@@ -95,9 +95,9 @@ test('a comment whose lines changed or vanished is stale, never re-pointed', () 
   );
 });
 
-test('any located range stays inside the diff and quotes what it quoted', () => {
+test('any located range stays inside the diff and quotes what it quoted', async () => {
   const line = fc.constantFrom('}', '', '  return x;', 'const total = sum(items);', '} else {');
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.array(line, { minLength: 1, maxLength: 10 }),
       fc.array(line, { maxLength: 10 }),

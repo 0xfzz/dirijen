@@ -43,8 +43,8 @@ const envArb = fc.dictionary(
   { maxKeys: 8 },
 );
 
-test('core MCP entries come first, unchanged, and plugin names stay unique', () => {
-  fc.assert(
+test('core MCP entries come first, unchanged, and plugin names stay unique', async () => {
+  await fc.assert(
     fc.property(fc.array(fc.array(serverArb, { maxLength: 4 }), { maxLength: 3 }), (offers) => {
       const registry = createAgentSessionRegistry();
       offers.forEach((servers, index) => {
@@ -63,8 +63,8 @@ test('core MCP entries come first, unchanged, and plugin names stay unique', () 
   );
 });
 
-test('a plugin never sets a reserved, loader or already-set variable', () => {
-  fc.assert(
+test('a plugin never sets a reserved, loader or already-set variable', async () => {
+  await fc.assert(
     fc.property(fc.array(envArb, { maxLength: 3 }), (offers) => {
       const registry = createAgentSessionRegistry();
       offers.forEach((env, index) => {

@@ -320,7 +320,7 @@ function makeSession(overrides: SessionOverrides = {}): Session {
   };
 }
 
-test('client/lib pure helpers: context-usage, form-validation, path-format, live-values, quota, engines', () => {
+test('client/lib pure helpers: context-usage, form-validation, path-format, live-values, quota, engines', async () => {
   // context-usage: inFlightTokens across block variants & readingFromUsage property
   assert.equal(estimateTokens(''), 0);
   assert.equal(estimateTokens('abcd'), 1);
@@ -350,7 +350,7 @@ test('client/lib pure helpers: context-usage, form-validation, path-format, live
     true,
   );
   assert.deepEqual(readingFromUsage(undefined), {});
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.nat({ max: 200_000 }),
       fc.integer({ min: 1000, max: 200_000 }),
@@ -384,7 +384,7 @@ test('client/lib pure helpers: context-usage, form-validation, path-format, live
   assert.equal(validateJsonInput('{"a":1}', 'object', 'Obj'), null);
 
   // path-format property invariant
-  fc.assert(
+  await fc.assert(
     fc.property(fc.string({ minLength: 1, maxLength: 80 }), fc.integer({ min: 10, max: 60 }), (p, maxLen) => {
       const out = formatMiddlePath(p, maxLen);
       assert.equal(typeof out, 'string');
@@ -971,7 +971,7 @@ test('client/attention, composer, files, git, sidebar, router pure logic & prope
   assert.ok(clampFloatingAnchor({ top: 10, bottom: 20, left: 30 }).left >= 0);
 
   // schema check: compareSessionsByNewest property
-  fc.assert(
+  await fc.assert(
     fc.property(fc.nat(), fc.nat(), (a, b) => {
       const cmp = compareSessionsByNewest(makeSession({ updatedAt: a }), makeSession({ updatedAt: b }));
       assert.equal(Math.sign(cmp), Math.sign(b - a));

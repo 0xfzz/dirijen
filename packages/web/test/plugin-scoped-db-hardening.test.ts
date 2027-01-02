@@ -11,7 +11,7 @@ test('plugin scoped DB decodes KV/settings through schemas and rejects malformed
   const dir = await mkdtemp(join(tmpdir(), 'dirijen-scoped-db-decode-'));
   const webDb = await openWebDatabase(dir);
   t.after(async () => {
-    webDb.close();
+    await webDb.close();
     await rm(dir, { recursive: true, force: true });
   });
   webDb.db

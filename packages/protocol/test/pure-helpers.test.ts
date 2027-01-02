@@ -16,7 +16,7 @@ import {
 } from '../src/index.ts';
 import { fcParams } from './setup-fc.ts';
 
-test('canonical pure helpers are safe and deterministic', () => {
+test('canonical pure helpers are safe and deterministic', async () => {
   assert.equal(isRecord({}), true);
   assert.equal(isRecord(Object.create(null)), true);
   assert.equal(isRecord([]), false);
@@ -40,7 +40,7 @@ test('canonical pure helpers are safe and deterministic', () => {
   assert.equal(fnv1a32Hex(''), '811c9dc5');
   assert.equal(fnv1a32Hex('foobar'), 'bf9cf968');
 
-  fc.assert(
+  await fc.assert(
     fc.property(fc.string({ maxLength: 40 }), (value) => {
       assert.equal(new RegExp(`^${escapeRegex(value)}$`).test(value), true);
       const hash = fnv1a32(value);
@@ -58,7 +58,7 @@ test('canonical pure helpers are safe and deterministic', () => {
     fc.array(fc.integer(), { maxLength: 4 }),
     fc.dictionary(fc.string({ maxLength: 4 }), fc.integer(), { maxKeys: 4 }),
   );
-  fc.assert(
+  await fc.assert(
     fc.property(jsonArb, (value) => {
       const text = JSON.stringify(value);
       assert.deepEqual(parseJson(text), JSON.parse(text));

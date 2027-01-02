@@ -58,7 +58,7 @@ import {
 } from '../src/shared/schema-validation.ts';
 import { fcParams } from './setup-fc.ts';
 
-test('adapters/manifest: validates adapter manifests and rejects invalid fields via fast-check', () => {
+test('adapters/manifest: validates adapter manifests and rejects invalid fields via fast-check', async () => {
   assert.equal(ADAPTER_SOURCE_RANK.cli, 0);
   const validBase = defineDirijenAdapterManifest({
     id: 'demo-adapter',
@@ -98,7 +98,7 @@ test('adapters/manifest: validates adapter manifests and rejects invalid fields 
   assert.ok(pathProblems.some((p) => p.includes('relative')));
   assert.ok(pathProblems.some((p) => p.includes('must not escape')));
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.stringMatching(/^[a-z0-9][a-z0-9-]{0,12}$/),
       fc.string({ minLength: 1, maxLength: 20 }).filter((s) => s.trim().length > 0),
@@ -117,8 +117,8 @@ test('adapters/manifest: validates adapter manifests and rejects invalid fields 
   );
 });
 
-test('contracts/api & git-types: branded ids, repo paths, and commit SHAs properties', () => {
-  fc.assert(
+test('contracts/api & git-types: branded ids, repo paths, and commit SHAs properties', async () => {
+  await fc.assert(
     fc.property(fc.string(), (s) => {
       assert.equal(isWorkspaceId(s), s.length > 0);
       assert.equal(isPaneId(s), s.length > 0);
@@ -132,7 +132,7 @@ test('contracts/api & git-types: branded ids, repo paths, and commit SHAs proper
   assert.equal(isWorkspaceId(123), false);
   assert.equal(isPaneId(null), false);
 
-  fc.assert(
+  await fc.assert(
     fc.property(fc.stringMatching(/^[a-zA-Z0-9_-]{1,12}(\/[a-zA-Z0-9_.-]{1,12}){0,3}$/), (p) => {
       if (!p.split('/').some((seg) => seg === '.' || seg === '..')) {
         assert.equal(isRepoPath(p), true);
@@ -143,7 +143,7 @@ test('contracts/api & git-types: branded ids, repo paths, and commit SHAs proper
   for (const bad of ['', '.', '/abs', 'C:foo', 'a/../b', 'a\\b', 'a\0b', 'a//b', './x']) {
     assert.equal(isRepoPath(bad), false);
   }
-  fc.assert(
+  await fc.assert(
     fc.property(fc.stringMatching(/^[0-9a-fA-F]{7,64}$/), (sha) => {
       assert.equal(isCommitSha(sha), true);
     }),
@@ -153,7 +153,7 @@ test('contracts/api & git-types: branded ids, repo paths, and commit SHAs proper
   assert.equal(isCommitSha('zzzzzzz'), false);
 });
 
-test('contracts/file-kind: classification, MIME, attachment media type, and language inference', () => {
+test('contracts/file-kind: classification, MIME, attachment media type, and language inference', async () => {
   assert.equal(isVisualSourceFilename('diagram.mermaid'), true);
   assert.equal(isVisualSourceFilename('plain.txt'), false);
 
@@ -202,7 +202,7 @@ test('contracts/file-kind: classification, MIME, attachment media type, and lang
   assert.equal(languageFromPath('/workspace/foo.ts?v=1'), 'ts');
   assert.equal(languageFromPath('/workspace/custom.zig'), 'zig');
 
-  fc.assert(
+  await fc.assert(
     fc.property(fc.string(), (name) => {
       assert.equal(typeof classifyFile(name), 'string');
       assert.equal(typeof assetMimeTypeFor(name), 'string');
@@ -212,7 +212,7 @@ test('contracts/file-kind: classification, MIME, attachment media type, and lang
   );
 });
 
-test('contracts/prompt-reference: mention headers, fences, sessions, tokens, and compose invariants', () => {
+test('contracts/prompt-reference: mention headers, fences, sessions, tokens, and compose invariants', async () => {
   assert.equal(referencePath('/workspace', '  '), '');
   assert.equal(referencePath('/workspace', '/abs/file.ts'), '/abs/file.ts');
   assert.equal(referencePath('', './rel.ts'), './rel.ts');
@@ -272,7 +272,7 @@ test('contracts/prompt-reference: mention headers, fences, sessions, tokens, and
   assert.ok(rich.includes('Check app.ts:2-5 please'));
   assert.ok(rich.includes(sesBare.serialized));
 
-  fc.assert(
+  await fc.assert(
     fc.property(fc.string({ maxLength: 30 }), fc.integer({ min: -5, max: 40 }), (draft, caret) => {
       const ins = insertReferenceToken(draft, fileRef, caret);
       assert.ok(ins.text.includes(fileRef.token));

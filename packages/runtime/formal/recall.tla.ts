@@ -18,13 +18,7 @@ import type { Message, Session, SessionDigestOpts } from '@dirijen/protocol';
 import { buildDigest } from '../src/recall.ts';
 
 type OptsKind =
-  | 'default'
-  | 'last_zero'
-  | 'last_one'
-  | 'around_one'
-  | 'around_hi'
-  | 'query_hit'
-  | 'query_miss';
+  'default' | 'last_zero' | 'last_one' | 'around_one' | 'around_hi' | 'query_hit' | 'query_miss';
 type MaxCharsKind = 'default' | 'tiny' | 'large';
 type TitleKind = 'present' | 'absent';
 

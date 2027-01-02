@@ -125,8 +125,7 @@ export function seedPinnedPanels<TId extends string = RightPanelId>(
 }
 
 export type PinUpdateResult<TId extends string = RightPanelId> =
-  | { ok: true; pinned: TId[] }
-  | { ok: false; error: string };
+  { ok: true; pinned: TId[] } | { ok: false; error: string };
 
 export function pinRightPanel<TId extends string = RightPanelId>(
   pinned: readonly TId[],
